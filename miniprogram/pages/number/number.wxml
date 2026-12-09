@@ -1,0 +1,50 @@
+<view class="page">
+  <!-- 连接状态条 -->
+  <view class="status-bar">
+    <text class="status-tag {{isMock ? 'mock' : 'live'}}">{{isMock ? '模拟模式' : '实时连接'}}</text>
+  </view>
+
+  <!-- idle：等待分配 -->
+  <view wx:if="{{phase === 'idle'}}" class="card center-card">
+    <view class="emoji">🔢</view>
+    <view class="tip-title">等待管理员分配号码</view>
+    <view class="tip-sub">管理员「开启本轮」后，你的号码会实时出现在这里</view>
+  </view>
+
+  <!-- assigned / waiting：我的号码（大号字体居中） -->
+  <view wx:if="{{phase === 'assigned' || phase === 'waiting'}}" class="card center-card">
+    <view class="award-name">{{awardName}}</view>
+    <view class="my-number {{phase === 'waiting' ? 'breathing' : ''}}">{{myNumber != null ? myNumber : '—'}}</view>
+    <view class="tip-sub">{{phase === 'waiting' ? '抽奖进行中，即将开奖…' : '号码已分配，等待开奖'}}</view>
+  </view>
+
+  <!-- result：开奖结果 -->
+  <block wx:if="{{phase === 'result'}}">
+    <!-- 中奖：全屏高亮 -->
+    <view wx:if="{{isWinner}}" class="winner-screen">
+      <view class="winner-emoji">🎉🎊🎉</view>
+      <view class="winner-text">恭喜中奖</view>
+      <view class="winner-number">{{myNumber}}</view>
+      <view class="winner-award">{{awardName}}</view>
+    </view>
+    <!-- 未中奖 -->
+    <view wx:else class="card center-card lose-card">
+      <view class="emoji">😢</view>
+      <view class="tip-title">很遗憾，未中奖</view>
+      <view class="lose-info">中奖号码：{{winNumbers}}</view>
+      <view class="tip-sub">下次再来～</view>
+    </view>
+  </block>
+
+  <!-- 演示控制（仅 mock 模式显示，模拟服务器消息） -->
+  <view wx:if="{{isMock}}" class="mock-panel">
+    <view class="mock-title">🔧 演示控制（模拟服务器消息）</view>
+    <view class="mock-btns">
+      <button size="mini" bindtap="handleMockAssign">发 ASSIGN</button>
+      <button size="mini" bindtap="handleMockStart">发 DRAW_START</button>
+      <button size="mini" bindtap="handleMockResult">发 DRAW_RESULT</button>
+      <button size="mini" bindtap="handleReset">重置</button>
+    </view>
+    <view class="mock-tip">依次点前三个按钮可看完整流程；DRAW_RESULT 有 30% 概率让自己中奖</view>
+  </view>
+</view>

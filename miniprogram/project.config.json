@@ -1,0 +1,13 @@
+{
+  "description": "实时抽奖系统-小程序用户端",
+  "compileType": "miniprogram",
+  "appid": "touristappid",
+  "projectname": "lottery-miniprogram",
+  "libVersion": "2.33.0",
+  "setting": {
+    "urlCheck": false,
+    "es6": true,
+    "postcss": true,
+    "minified": true
+  }
+}

@@ -1,0 +1,9 @@
+<view class="login-page">
+  <view class="logo">🎁</view>
+  <view class="title">实时抽奖</view>
+  <view class="subtitle">登录后实时接收你的抽奖号码与开奖结果</view>
+
+  <button class="login-btn" loading="{{loading}}" bindtap="handleLogin">微信一键登录</button>
+
+  <view class="mock-tip" wx:if="{{isMock}}">当前为本地模拟模式，无需真实后端</view>
+</view>

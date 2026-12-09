@@ -1,0 +1,30 @@
+/* 全局公共样式 */
+page {
+  background: #f5f7fa;
+  font-size: 28rpx;
+  color: #303133;
+}
+
+/* 通用卡片 */
+.card {
+  background: #fff;
+  border-radius: 16rpx;
+  padding: 40rpx;
+  margin: 24rpx;
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.06);
+  box-sizing: border-box;
+}
+
+/* 通用主按钮 */
+.btn-primary {
+  background: #409eff;
+  color: #fff;
+  border-radius: 44rpx;
+  font-size: 30rpx;
+}
+.btn-primary::after {
+  border: none;
+}
+
+.center { text-align: center; }
+.muted { color: #909399; font-size: 24rpx; }

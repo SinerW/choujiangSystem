@@ -1,0 +1,13 @@
+﻿node_modules/
+dist/
+build/
+.output/
+.next/
+.idea/
+.vscode/
+*.log
+logs/
+.env
+.env.local
+unpackage/
+miniprogram_npm/

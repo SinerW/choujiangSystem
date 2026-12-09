@@ -1,0 +1,32 @@
+<view class="page">
+  <!-- 创建区（业务占位） -->
+  <view class="card">
+    <view class="card-title">创建抽奖参与名单</view>
+    <view class="card-desc">业务占位：此页面用于创建参与抽奖人员名单和抽奖因子，具体业务后续开发</view>
+
+    <input
+      class="ipt"
+      placeholder="活动 / 投票标题（占位）"
+      value="{{form.title}}"
+      bindinput="onTitleInput"
+    />
+    <textarea
+      class="ta"
+      placeholder="参与人员名单（占位，每行一个）"
+      value="{{form.names}}"
+      bindinput="onNamesInput"
+      maxlength="-1"
+    />
+    <button class="btn-primary submit-btn" bindtap="handleSubmit">提交创建</button>
+  </view>
+
+  <!-- 列表区（业务占位） -->
+  <view class="card">
+    <view class="card-title">已有名单</view>
+    <view wx:if="{{voteList.length === 0}}" class="empty">
+      <view class="empty-icon">📋</view>
+      <view class="empty-text">暂无数据（业务占位）</view>
+    </view>
+    <!-- 业务占位，后续在此扩展：名单列表渲染 -->
+  </view>
+</view>

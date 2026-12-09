@@ -1,0 +1,144 @@
+.page {
+  min-height: 100vh;
+  box-sizing: border-box;
+}
+
+/* ===== 状态条 ===== */
+.status-bar {
+  padding: 20rpx 32rpx 0;
+}
+.status-tag {
+  display: inline-block;
+  padding: 6rpx 20rpx;
+  border-radius: 24rpx;
+  font-size: 22rpx;
+  color: #fff;
+  background: #67c23a;
+}
+.status-tag.mock {
+  background: #e6a23c;
+}
+
+/* ===== 居中卡片（各状态主体） ===== */
+.center-card {
+  margin-top: 180rpx;
+  text-align: center;
+  padding: 90rpx 40rpx;
+}
+.emoji {
+  font-size: 96rpx;
+}
+.tip-title {
+  margin-top: 24rpx;
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #303133;
+}
+.tip-sub {
+  margin-top: 16rpx;
+  font-size: 26rpx;
+  color: #909399;
+}
+
+/* ===== 我的号码 ===== */
+.award-name {
+  font-size: 32rpx;
+  color: #909399;
+}
+.my-number {
+  margin: 40rpx 0;
+  font-size: 240rpx;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #409eff;
+  text-shadow: 0 8rpx 30rpx rgba(64, 158, 255, 0.35);
+}
+
+/* 待开状态：呼吸闪烁（CSS 动画，仅 opacity/scale，不触发布局重排） */
+.breathing {
+  color: #e6a23c;
+  animation: breathing 1.6s ease-in-out infinite;
+}
+@keyframes breathing {
+  0%   { opacity: 0.35; transform: scale(1); }
+  50%  { opacity: 1;    transform: scale(1.06); }
+  100% { opacity: 0.35; transform: scale(1); }
+}
+
+/* ===== 中奖：全屏高亮 ===== */
+.winner-screen {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(135deg, #7b1f1f, #c21515, #7b1f1f);
+  background-size: 300% 300%;
+  animation: winnerGlow 3s ease infinite;
+}
+@keyframes winnerGlow {
+  0%   { background-position: 0% 50%; }
+  50%  { background-position: 100% 50%; }
+  100% { background-position: 0% 50%; }
+}
+.winner-emoji {
+  font-size: 110rpx;
+}
+.winner-text {
+  margin-top: 30rpx;
+  font-size: 72rpx;
+  font-weight: 800;
+  color: #ffe27a;
+  letter-spacing: 8rpx;
+  text-shadow: 0 0 30rpx rgba(255, 180, 0, 0.8);
+}
+.winner-number {
+  margin-top: 40rpx;
+  font-size: 200rpx;
+  font-weight: 800;
+  line-height: 1.1;
+  color: #fff;
+}
+.winner-award {
+  margin-top: 20rpx;
+  font-size: 32rpx;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+/* ===== 未中奖 ===== */
+.lose-card {
+  margin-top: 180rpx;
+  border: 2rpx solid #dcdfe6;
+}
+.lose-info {
+  margin-top: 20rpx;
+  font-size: 32rpx;
+  color: #f56c6c;
+  font-weight: 600;
+}
+
+/* ===== 演示控制面板（仅 mock 模式） ===== */
+.mock-panel {
+  margin: 40rpx 24rpx;
+  padding: 30rpx;
+  background: #fdf6ec;
+  border: 2rpx dashed #e6a23c;
+  border-radius: 16rpx;
+}
+.mock-title {
+  font-size: 26rpx;
+  font-weight: 600;
+  color: #e6a23c;
+}
+.mock-btns {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-top: 20rpx;
+}
+.mock-tip {
+  margin-top: 16rpx;
+  font-size: 22rpx;
+  color: #909399;
+}

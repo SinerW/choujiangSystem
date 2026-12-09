@@ -1,0 +1,48 @@
+.login-page {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100vh;
+  background: linear-gradient(135deg, #409eff 0%, #7b5cff 100%);
+  box-sizing: border-box;
+  padding: 0 80rpx;
+}
+
+.logo {
+  font-size: 120rpx;
+  line-height: 1;
+}
+
+.title {
+  margin-top: 30rpx;
+  font-size: 52rpx;
+  font-weight: 700;
+  color: #fff;
+  letter-spacing: 4rpx;
+}
+
+.subtitle {
+  margin-top: 16rpx;
+  margin-bottom: 90rpx;
+  font-size: 26rpx;
+  color: rgba(255, 255, 255, 0.85);
+}
+
+.login-btn {
+  width: 100%;
+  background: #fff;
+  color: #409eff;
+  font-size: 32rpx;
+  font-weight: 600;
+  border-radius: 44rpx;
+}
+.login-btn::after {
+  border: none;
+}
+
+.mock-tip {
+  margin-top: 30rpx;
+  font-size: 24rpx;
+  color: rgba(255, 255, 255, 0.75);
+}
