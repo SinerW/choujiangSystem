@@ -48,7 +48,7 @@ async function handleLogin() {
     const data = await login(form.value)
     sessionStorage.setItem('token', data.token)
     connectWs() // 登录成功后建立 WebSocket（mock 模式下为本地模拟）
-    router.push('/console')
+    router.push('/home') // 登录后进入首页（模块导航页）
   } catch (e) {
     ElMessage.error(e.message || '登录失败')
   } finally {

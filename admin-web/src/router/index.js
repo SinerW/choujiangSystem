@@ -1,24 +1,48 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
-// 管理端页面：登录页、控制台页、员工管理页
+// 管理端页面：登录页、首页（模块导航）、控制台页、员工管理页、奖品管理页、活动管理页
 const routes = [
-  { path: '/', redirect: '/console' },
+  { path: '/', redirect: '/home' },
   {
     path: '/login',
     name: 'Login',
-    component: () => import('../views/Login.vue')
+    component: () => import('../views/login.vue')
+  },
+  {
+    path: '/home',
+    name: 'Home',
+    component: () => import('../views/home.vue'),
+    meta: { requiresAuth: true, title: '首页' }
   },
   {
     path: '/console',
     name: 'Console',
-    component: () => import('../views/Console.vue'),
-    meta: { requiresAuth: true }
+    component: () => import('../views/lottery/console.vue'),
+    meta: { requiresAuth: true, title: '抽奖配置' }
   },
   {
     path: '/people',
     name: 'People',
-    component: () => import('../views/People.vue'),
-    meta: { requiresAuth: true }
+    component: () => import('../views/people/people.vue'),
+    meta: { requiresAuth: true, title: '人员管理' }
+  },
+  {
+    path: '/people/sign',
+    name: 'PeopleSign',
+    component: () => import('../views/people/peopleSign.vue'),
+    meta: { requiresAuth: true, title: '人员签到配置' }
+  },
+  {
+    path: '/prize',
+    name: 'Prize',
+    component: () => import('../views/prize/index.vue'),
+    meta: { requiresAuth: true, title: '奖品管理' }
+  },
+  {
+    path: '/activity',
+    name: 'Activity',
+    component: () => import('../views/activity/index.vue'),
+    meta: { requiresAuth: true, title: '活动管理' }
   }
   // 业务占位，后续在此扩展：如「历史开奖记录」等页面
 ]

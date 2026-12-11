@@ -1,6 +1,6 @@
 # 实时抽奖系统 · Web 管理端
 
-Vue 3 + Vite + Element Plus。管理员专用，只做两件事：**配置奖项和抽奖人员**、**控制开始抽奖**。
+Vue 3 + Vite + Element Plus。管理员专用，做三件事：**配置奖项和抽奖人员**、**管理活动与活动人员**、**控制开始抽奖**。
 
 数据模型：**每个奖项独立拥有自己的参与人员集合**（奖项 1 — N 人员）；奖项字段 = 名称 + 中奖人数（quota）+ 奖品内容（prize）。在奖项行点「人员配置」以抽屉形式配置该奖项的名单。
 
@@ -14,17 +14,25 @@ admin-web/
 ├── .env.development          # VITE_USE_MOCK 离线演示开关
 └── src/
     ├── main.js               # 入口（Element Plus + 路由）
-    ├── App.vue
-    ├── router/index.js       # 登录页 / 控制台页 + 登录守卫
+    ├── App.vue               # 全局布局：渐变侧边栏（可折叠菜单）+ 头部（页面标题/WS 状态/用户下拉退出）
+    ├── router/index.js       # 首页 / 登录 / 控制台 / 员工管理 / 活动管理 路由 + 登录守卫
     ├── api/index.js          # REST 接口层（mock/真实 双实现）
     ├── utils/
     │   ├── request.js        # axios 封装（token、code/data 统一处理）
     │   ├── ws.js             # WebSocket 封装（token 握手/心跳/重连/按 type 分发）
     │   └── mock.js           # ⚠️ 本地模拟数据与模拟 WS（离线演示用）
     └── views/
-        ├── Login.vue         # 登录页（mock 账号 admin/admin123）
-        ├── Console.vue       # 控制台：奖项配置（含人员配置抽屉）/ 抽奖控制
-        └── People.vue        # 员工管理：姓名/部门/openId/签到标识/中奖奖项（路由 /people）
+        ├── login.vue         # 登录页（mock 账号 admin/admin123）
+        ├── home.vue          # 首页：模块入口卡片（点击右侧卡片进入各模块）
+        ├── lottery/
+        │   └── console.vue   # 抽奖配置（菜单：活动配置>抽奖配置）：奖项配置（含人员配置抽屉）/ 抽奖控制
+        ├── people/
+        │   ├── people.vue     # 人员管理（✅ 已对接 /api/admin/people，全 POST）：编码/姓名/类型/部门/openId
+        │   └── peopleSign.vue # 人员签到配置（菜单：活动配置>人员签到配置）：选活动 → 签到列表 + 二维码弹窗
+        ├── activity/
+        │   └── index.vue     # 活动管理：活动列表 + 编辑抽屉 + 配置人员抽屉（员工池勾选）
+        └── prize/
+            └── index.vue     # 奖品管理（✅ 已对接 /api/admin/prize，全 POST）：编码/名称/数量/启用
 ```
 
 ## 快速启动（mock 离线演示，无需后端）
@@ -65,11 +73,26 @@ npm run dev          # http://localhost:5173
 | DELETE | `/api/awards/{id}/participants` | 清空某奖项名单 |
 | POST | `/api/rounds/open` | **开启本轮**：为该奖项人员分配号码并广播 ASSIGN，`{ awardId }` |
 | POST | `/api/rounds/draw` | **开始抽奖**：在该奖项名单内开奖，广播 DRAW_START、DRAW_RESULT，`{ awardId }` |
-| GET | `/api/people` | 员工列表（`?keyword=` 姓名/部门模糊，可选） |
-| POST | `/api/people` | 新增员工 `{ name, personType, department, openId, checkIn }` |
-| PUT | `/api/people/{id}` | 编辑员工（人员类型 / 签到标识 / 中奖奖项可修正） |
-| DELETE | `/api/people/{id}` | 删除员工 |
-| POST | `/api/people/import` | 批量导入 `{ text }`（每行 `姓名,部门,openId`） |
+| POST | `/api/admin/people` | 新增人员 `{ peopleCode, peopleName, peopleType, peopleCom, peopleOpenId }` |
+| POST | `/api/admin/people/list` | 人员列表 `?type=0员工/1访客`（可省略查全部） |
+| POST | `/api/admin/people/{id}` | 人员详情 |
+| POST | `/api/admin/people/code/{code}` | 按员工编码查询 |
+| POST | `/api/admin/people/openid/{openid}` | 按 openId 查询 |
+| POST | `/api/admin/people/{id}/update` | 更新人员（部分更新，只覆盖传入字段） |
+| POST | `/api/admin/people/{id}/delete` | 删除人员 |
+| GET | `/api/activities` | 活动列表（含 `memberCount`） |
+| POST | `/api/activities` | 新增活动 `{ code, name, startTime, endTime, enabled }`，code 留空自动生成 |
+| PUT | `/api/activities/{id}` | 编辑活动（不覆盖已配置的人员集合） |
+| DELETE | `/api/activities/{id}` | 删除活动（级联删除其人员集合） |
+| GET | `/api/activities/{id}/members` | 活动人员列表 |
+| POST | `/api/activities/{id}/members` | 批量添加活动人员 `{ personIds: [员工 id] }` |
+| DELETE | `/api/activities/{id}/members/{personId}` | 移除活动人员（按员工 id） |
+| POST | `/api/admin/prize` | 新增奖品 `{ prizeName, prizeNum, enable }`，编码留空后端生成 |
+| POST | `/api/admin/prize/list` | 奖品列表 `?enable=true/false`（可省略查全部） |
+| POST | `/api/admin/prize/{id}` | 奖品详情 |
+| POST | `/api/admin/prize/code/{code}` | 按奖品编码查询 |
+| POST | `/api/admin/prize/{id}/update` | 更新奖品（部分更新，只覆盖传入字段） |
+| POST | `/api/admin/prize/{id}/delete` | 删除奖品 |
 
 3. 统一响应格式：`{ code, message, data }`，`code === 0` 为成功；登录态失效返回 HTTP 401。
 4. WebSocket：端点 `/ws?token=xxx`（token 附在 URL 上），管理端登录成功后自动连接。

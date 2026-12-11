@@ -9,6 +9,8 @@
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
+import { peopleComLabel } from './peopleEnums'
+
 // ⚠️ 假数据：奖项列表（quota=中奖人数，prize=奖品内容，participants=该奖项的参与人员集合）
 let awards = [
   {
@@ -192,78 +194,139 @@ export async function mockClearAwardParticipants(awardId) {
   findAward(awardId).participants = []
 }
 
-// ==================== 员工管理（独立于奖项人员集合的全局员工池） ====================
-// ⚠️ 假数据：员工（字段：姓名 / 人员类型 / 部门 / openId / 签到标识 / 中奖奖项）
-// personType：employee=员工 / visitor=访客；winAwardId（中奖奖项）：开奖后由后端按中奖人自动回填，管理端可手动修正
-let people = [
-  { id: 1, name: '张三', personType: 'employee', department: '研发部', openId: 'mock-openid-zhangsan', checkIn: true, winAwardId: 1 },
-  { id: 2, name: '李四', personType: 'employee', department: '研发部', openId: 'mock-openid-lisi', checkIn: false, winAwardId: null },
-  { id: 3, name: '王五', personType: 'visitor', department: '市场部', openId: '', checkIn: false, winAwardId: null },
-  { id: 4, name: '赵六', personType: 'employee', department: '财务部', openId: 'mock-openid-zhaoliu', checkIn: true, winAwardId: null },
-  { id: 5, name: '钱七', personType: 'employee', department: '', openId: '', checkIn: false, winAwardId: null }
-]
-let nextPeopleId = 6
+// 人员管理（People）✅ 已接真实后端，mock 已整体移除（真实实现见 api/index.js 人员管理段，导入解析见 utils/peopleEnums.js）
 
-export async function mockGetPeople(keyword) {
-  await delay(200)
-  const kw = (keyword || '').trim()
-  let list = people
-  if (kw) {
-    list = people.filter(
-      (p) => p.name.includes(kw) || (p.department || '').includes(kw)
-    )
+// ==================== 活动管理（活动 1 — N 人员，人员从员工池勾选加入） ====================
+// ⚠️ 假数据：活动列表（业务占位，待活动管理接口完成后替换）
+// Activity 字段：code=活动编码 / name=活动名称 / startTime / endTime / enabled=是否生效
+// members=活动人员集合（从人员池按 id 复制 { id, name, personType, department, openId, checkIn }）
+
+/** 员工池人员 → 活动成员（映射为活动人员契约字段；checkIn 待签到模块支持，默认未签到） */
+function toMember(p) {
+  return {
+    id: p.id,
+    name: p.peopleName,
+    personType: p.peopleType === 1 ? 'visitor' : 'employee',
+    department: peopleComLabel(p.peopleCom),
+    openId: p.peopleOpenId,
+    checkIn: false
   }
-  return list.map((p) => ({ ...p }))
 }
 
-export async function mockSavePeople({ id, name, personType, department, openId, checkIn, winAwardId }) {
+function findActivity(activityId) {
+  const activity = activities.find((a) => a.id === activityId)
+  if (!activity) throw new Error('活动不存在')
+  return activity
+}
+
+let activities = [
+  {
+    id: 1,
+    code: 'ACT20261220',
+    name: '12月员工年会抽奖',
+    startTime: '2026-12-20 18:00:00',
+    endTime: '2026-12-20 21:00:00',
+    enabled: true,
+    // ⚠️ 假数据：活动成员为演示占位（人员管理已走真实后端，此处成员与人员池 mock 解耦）
+    members: [
+      { id: 1, name: '张三', personType: 'employee', department: '研发部', openId: 'mock-openid-zhangsan', checkIn: false },
+      { id: 2, name: '李四', personType: 'employee', department: '研发部', openId: 'mock-openid-lisi', checkIn: false },
+      { id: 4, name: '赵六', personType: 'employee', department: '财务部门', openId: 'mock-openid-zhaoliu', checkIn: false }
+    ]
+  },
+  {
+    id: 2,
+    code: 'ACT20270101',
+    name: '元旦迎新抽奖',
+    startTime: '2027-01-01 10:00:00',
+    endTime: '2027-01-01 12:00:00',
+    enabled: false,
+    members: []
+  }
+]
+let nextActivityId = 3
+
+/** 紧凑日期串（活动编码自动生成用） */
+function dateCompact(d = new Date()) {
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
+}
+
+export async function mockGetActivities() {
   await delay(200)
-  if (!name || !name.trim()) throw new Error('员工姓名必填')
+  // 列表不返回 members 明细（配置人员抽屉里单独拉），只带人数
+  return activities.map((a) => ({
+    id: a.id,
+    code: a.code,
+    name: a.name,
+    startTime: a.startTime,
+    endTime: a.endTime,
+    enabled: a.enabled,
+    memberCount: a.members.length
+  }))
+}
+
+export async function mockSaveActivity({ id, code, name, startTime, endTime, enabled }) {
+  await delay(200)
+  if (!name || !name.trim()) throw new Error('活动名称必填')
+  if (startTime && endTime && startTime >= endTime) throw new Error('结束时间须晚于开始时间')
   const data = {
+    code: (code || '').trim(),
     name: name.trim(),
-    personType: personType === 'visitor' ? 'visitor' : 'employee',
-    department: (department || '').trim(),
-    openId: (openId || '').trim(),
-    checkIn: !!checkIn,
-    winAwardId: winAwardId != null ? winAwardId : null
+    startTime: startTime || '',
+    endTime: endTime || '',
+    enabled: !!enabled
   }
   if (id) {
-    const target = people.find((p) => p.id === id)
-    if (!target) throw new Error('员工不存在')
+    const target = findActivity(id)
+    // 编辑时不改动已配置的人员集合
     Object.assign(target, data)
     return { ...data, id: target.id }
   }
-  const created = { id: nextPeopleId++, ...data }
-  people.push(created)
-  return { ...created }
+  const seq = String(activities.length + 1).padStart(3, '0')
+  // 活动编码留空时按「ACT + 年月日 + 序号」自动生成
+  const created = { id: nextActivityId++, members: [], ...data, code: data.code || `ACT${dateCompact()}${seq}` }
+  activities.push(created)
+  return { ...data, id: created.id }
 }
 
-export async function mockDeletePeople(id) {
+export async function mockDeleteActivity(id) {
   await delay(200)
-  people = people.filter((p) => p.id !== id)
+  activities = activities.filter((a) => a.id !== id)
 }
 
-/** 批量导入员工：每行「姓名,部门,openId」，后两项可省略，自动跳过表头与空行 */
-export async function mockImportPeople(text) {
-  await delay(300)
-  const list = String(text)
-    .replace(/^﻿/, '') // 去掉 CSV 的 BOM 头
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
-    .map((line) => {
-      const parts = line.split(/[,，\t]/)
-      return {
-        name: (parts[0] || '').trim(),
-        department: (parts[1] || '').trim(),
-        openId: (parts[2] || '').trim()
-      }
-    })
-    .filter((p) => p.name && p.name !== '姓名')
-  if (list.length === 0) throw new Error('未解析到有效数据（每行「姓名,部门,openId」）')
-  list.forEach((p) => people.push({ id: nextPeopleId++, personType: 'employee', checkIn: false, winAwardId: null, ...p }))
-  return list.length
+export async function mockGetActivityMembers(activityId) {
+  await delay(200)
+  return findActivity(activityId).members.map((m) => ({ ...m }))
 }
+
+/**
+ * 从人员池批量添加活动成员（personIds 为人员 id 数组，已在名单中的自动跳过）
+ * personList：人员完整对象列表（页面把人员池数据一并传入，mock 据此构造成员展示字段；真实后端只用 personIds）
+ */
+export async function mockAddActivityMembers(activityId, personIds, personList) {
+  await delay(250)
+  const activity = findActivity(activityId)
+  const ids = (personIds || []).map(Number)
+  if (!ids.length) throw new Error('请先在员工池中勾选人员')
+  let added = 0
+  ids.forEach((pid) => {
+    if (activity.members.some((m) => m.id === pid)) return
+    const person = (personList || []).find((p) => p.id === pid)
+    if (!person) throw new Error(`人员 ${pid} 不存在`)
+    activity.members.push(toMember(person))
+    added++
+  })
+  return added
+}
+
+export async function mockRemoveActivityMember(activityId, personId) {
+  await delay(200)
+  const activity = findActivity(activityId)
+  activity.members = activity.members.filter((m) => m.id !== personId)
+}
+
+// 奖品管理（Prize）✅ 已接真实后端，mock 已整体移除（真实实现见 api/index.js 奖品管理段）
 
 // ==================== 抽奖控制 ====================
 
@@ -297,15 +360,7 @@ export async function mockDraw(awardId, ws) {
   // 号码规则：该奖项名单顺序即号码（1 开始），与用户端展示保持一致
   const pool = award.participants.map((p, i) => ({ number: i + 1, name: p.name }))
   const winners = shuffle(pool).slice(0, Math.min(award.quota, pool.length))
-  // 开奖后回填员工池「中奖奖项」字段（按姓名匹配；先清掉该奖项旧中奖记录，再写入本轮）
-  // 业务占位：真实后端按号码/姓名匹配规则实现，并在 DRAW_RESULT 推送后落库
-  people.forEach((p) => {
-    if (p.winAwardId === awardId) p.winAwardId = null
-  })
-  winners.forEach((w) => {
-    const person = people.find((p) => p.name === w.name)
-    if (person) person.winAwardId = awardId
-  })
+  // 业务占位：开奖后回填人员「中奖奖项」待后端支持（People 表暂无该字段），当前仅推送开奖结果
   ws.simulate('DRAW_RESULT', { awardId, awardName: award.name, winners })
   return winners
 }

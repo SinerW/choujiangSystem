@@ -1,15 +1,5 @@
 <template>
   <div class="console">
-    <!-- ===== 顶栏：标题 + 连接状态 + 退出 ===== -->
-    <header class="topbar">
-      <div class="topbar-title">🎰 实时抽奖系统 · 管理控制台</div>
-      <div class="topbar-right">
-        <el-tag :type="statusType" effect="dark" size="small">WS：{{ wsStatus }}</el-tag>
-        <el-button link @click="router.push('/people')">员工管理</el-button>
-        <el-button link type="danger" @click="handleLogout">退出登录</el-button>
-      </div>
-    </header>
-
     <div class="main">
       <!-- ===== 区块一：奖项配置（每个奖项独立配置参与人员） ===== -->
       <el-card shadow="never">
@@ -197,23 +187,19 @@
 
 <script setup>
 import { ref, computed, onMounted, onBeforeUnmount } from 'vue'
-import { useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import {
   getAwards, saveAward, deleteAward,
   getAwardParticipants, importAwardParticipants, addAwardParticipant,
   removeAwardParticipant, clearAwardParticipants,
   openRound, startDraw
-} from '../api'
-import { connectWs, closeWs, onWs, offWs } from '../utils/ws'
-
-const router = useRouter()
+} from '../../api/index.js'
+import { onWs, offWs } from '../../utils/ws.js'
 
 // ----- 抽奖状态机：idle 未开启 → assigned 已分配 → drawing 抽奖中 → result 已开奖 -----
 // 业务占位，后续在此扩展：如多奖项并行、中途撤回号码等
 const phase = ref('idle')
 
-const wsStatus = ref('连接中…')
 const awards = ref([])
 const currentAwardId = ref(null)
 const winners = ref([])
@@ -232,9 +218,6 @@ const drawerParticipants = ref([])
 const drawerImportText = ref('')
 const quickAdd = ref({ name: '', phone: '' })
 
-const statusType = computed(() =>
-  wsStatus.value === '已连接' ? 'success' : wsStatus.value === '模拟模式' ? 'warning' : 'info'
-)
 const currentAward = computed(() => awards.value.find((a) => a.id === currentAwardId.value) || null)
 const canOpenRound = computed(() => !!currentAwardId.value && (phase.value === 'idle' || phase.value === 'result'))
 // 中奖号码集合（用于号码分配区高亮）+ 中奖摘要
@@ -242,8 +225,6 @@ const winnerNumberSet = computed(() => new Set(winners.value.map((w) => w.number
 const winnerSummary = computed(() => winners.value.map((w) => `${w.number}号 ${w.name}`).join('、'))
 
 // ==================== WebSocket 消息订阅 ====================
-const onWsOpen = ({ mock }) => { wsStatus.value = mock ? '模拟模式' : '已连接' }
-
 const onAssign = async (data) => {
   phase.value = 'assigned'
   if (data && data.awardName) resultAwardName.value = data.awardName
@@ -277,8 +258,7 @@ const onDrawResult = (data) => {
 }
 
 onMounted(() => {
-  connectWs()
-  onWs('_open', onWsOpen)
+  // WS 连接由 App.vue 全局建立，这里只订阅业务消息
   onWs('ASSIGN', onAssign)
   onWs('DRAW_START', onDrawStart)
   onWs('DRAW_RESULT', onDrawResult)
@@ -287,7 +267,6 @@ onMounted(() => {
 
 onBeforeUnmount(() => {
   // 与订阅成对取消，避免重复回调
-  offWs('_open', onWsOpen)
   offWs('ASSIGN', onAssign)
   offWs('DRAW_START', onDrawStart)
   offWs('DRAW_RESULT', onDrawResult)
@@ -418,30 +397,9 @@ async function handleStartDraw() {
     ElMessage.error(e.message || '抽奖失败')
   }
 }
-
-function handleLogout() {
-  closeWs()
-  sessionStorage.removeItem('token')
-  router.push('/login')
-}
 </script>
 
 <style scoped>
-.topbar {
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 56px;
-  padding: 0 24px;
-  color: #fff;
-  background: linear-gradient(90deg, #409eff, #7b5cff);
-}
-.topbar-title { font-size: 17px; font-weight: 600; }
-.topbar-right { display: flex; align-items: center; gap: 16px; }
-
 .main {
   max-width: 960px;
   margin: 16px auto;

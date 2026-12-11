@@ -10,7 +10,7 @@ export default defineConfig({
     proxy: {
       // REST 代理：/api/** -> http://localhost:8080/api/**
       '/api': {
-        target: 'http://localhost:8080',
+        target: 'http://192.168.2.33:8080',
         changeOrigin: true
       },
       // WebSocket 代理：ws://localhost:5173/ws -> ws://localhost:8080/ws
