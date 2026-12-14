@@ -33,6 +33,20 @@ const routes = [
     meta: { requiresAuth: true, title: '人员签到配置' }
   },
   {
+    // 签到二维码独立页：仅从首页卡片以浏览器新标签页打开，不在左侧菜单；bare 跳过布局（无侧边栏/头部）
+    path: '/people/sign/qr',
+    name: 'PeopleSignQr',
+    component: () => import('../views/people/peopleSignQr.vue'),
+    meta: { requiresAuth: true, title: '签到二维码', bare: true }
+  },
+  {
+    // 年会抽奖（双色球摇号）独立页：仅从首页卡片以浏览器新标签页打开，不在左侧菜单；bare 跳过布局
+    path: '/lottery/double-ball',
+    name: 'DoubleBall',
+    component: () => import('../views/lottery/doubleBall.vue'),
+    meta: { requiresAuth: true, title: '年会抽奖', bare: true }
+  },
+  {
     path: '/prize',
     name: 'Prize',
     component: () => import('../views/prize/index.vue'),

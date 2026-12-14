@@ -13,7 +13,7 @@
         shadow="hover"
         class="module-card"
         :class="{ disabled: m.disabled }"
-        @click="!m.disabled && router.push(m.path)"
+        @click="handleModuleClick(m)"
       >
         <div class="module-icon">{{ m.icon }}</div>
         <div class="module-name">
@@ -32,15 +32,26 @@ import { useRouter } from 'vue-router'
 const router = useRouter()
 
 // 模块导航清单：与 App.vue 左侧菜单保持一致，新增页面时两处同步维护
+// blank: true 的卡片例外 —— 点击在浏览器新标签页打开，不进左侧菜单（两处不保持同步）
 const modules = [
-  { path: '/people', icon: '👥', name: '人员管理', desc: '员工 / 访客名单维护与批量导入' },
-  { path: '/prize', icon: '🎁', name: '奖品管理', desc: '奖品信息维护、启用与停用' },
-  { path: '/people/sign', icon: '✅', name: '人员签到配置', desc: '活动人员签到规则配置' },
-  { path: '/console', icon: '🎛️', name: '抽奖配置', desc: '奖项设置、开启本轮与开奖控制' },
-  { path: '/activity', icon: '📅', name: '活动管理', desc: '活动创建、生效时间与人员配置' },
+  // { path: '/people', icon: '👥', name: '人员管理', desc: '员工 / 访客名单维护与批量导入' },
+  // { path: '/prize', icon: '🎁', name: '奖品管理', desc: '奖品信息维护、启用与停用' },
+  { path: '/people/sign/qr', icon: '✅', name: '人员签到', desc: '活动人员签到', blank: true },
+  { path: '/lottery/double-ball', icon: '🎛️', name: '年会抽奖', desc: '奖品抽奖活动', blank: true },
+  // { path: '/activity', icon: '📅', name: '活动管理', desc: '活动创建、生效时间与人员配置' },
   // 业务占位，后续在此扩展：问卷配置（页面与路由未定，先占位不可点击）
-  { path: '', icon: '📝', name: '问卷配置', desc: '问卷题目与选项配置', disabled: true }
+  { path: '', icon: '📝', name: '问卷调查', desc: '问卷填写调查', disabled: true }
 ]
+
+// 卡片点击：blank 标记的模块用 window.open 在浏览器新标签页打开，其余站内跳转
+function handleModuleClick(m) {
+  if (m.disabled) return
+  if (m.blank) {
+    window.open(router.resolve(m.path).href, '_blank')
+    return
+  }
+  router.push(m.path)
+}
 </script>
 
 <style scoped>

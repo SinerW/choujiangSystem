@@ -196,9 +196,13 @@ export function getActivityByCode(code) {
 // 后端约定：基础路径 /api/admin/unActivityPeople，全部 POST；活动与人员按 activityCode + peopleCode 关联（组合唯一，重复报「该人员已在活动中」）
 // 关联记录字段 { id, unCode, activityCode, peopleCode, enable, sign, createTime }——姓名/部门/openId 不在记录上，前端拿人员列表按 peopleCode 拼接展示
 
-/** 按活动编码查已关联人员记录（无记录返回 []，不算错误） */
-export function getActivityMembers(activityCode) {
-  return request.post(`/admin/unActivityPeople/activity/${encodeURIComponent(activityCode)}`)
+/** 按活动编码查已关联人员记录（sign：true 只查已签到 / false 只查未签到，不传查全部；sign 在 URL query 上，body 为空；无记录返回 []，不算错误） */
+export function getActivityMembers(activityCode, sign) {
+  return request.post(
+    `/admin/unActivityPeople/activity/${encodeURIComponent(activityCode)}`,
+    null,
+    sign != null ? { params: { sign } } : undefined
+  )
 }
 
 /** 添加单个活动人员；批量由调用方逐条循环调用（后端无批量接口，重复关联会失败） */

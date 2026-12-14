@@ -1,6 +1,6 @@
 <template>
   <!-- 登录页不带布局，其余页面统一走「侧边栏 + 头部」导航布局 -->
-  <router-view v-if="isLogin" />
+  <router-view v-if="isBare" />
   <div v-else class="layout">
     <!-- ===== 左侧边栏：Logo + 可折叠菜单 ===== -->
     <aside class="sidebar" :class="{ collapsed }">
@@ -87,8 +87,8 @@ import { connectWs, closeWs, onWs } from './utils/ws'
 const route = useRoute()
 const router = useRouter()
 
-// 登录页不渲染布局
-const isLogin = computed(() => route.path === '/login')
+// 登录页与 bare 标记页（如签到二维码独立页，仅从首页卡片新标签页打开）不渲染布局，直接裸渲染路由组件
+const isBare = computed(() => route.path === '/login' || route.meta.bare === true)
 
 // 页面标题（取路由 meta.title）
 const pageTitle = computed(() => route.meta.title || '')

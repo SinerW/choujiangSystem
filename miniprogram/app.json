@@ -2,7 +2,8 @@
   "pages": [
     "pages/login/login",
     "pages/vote/vote",
-    "pages/number/number"
+    "pages/number/number",
+    "pages/checkin/checkin"
   ],
   "window": {
     "navigationBarBackgroundColor": "#409EFF",

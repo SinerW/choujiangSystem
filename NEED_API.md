@@ -4,7 +4,7 @@
 > 后端（Spring Boot 2.7.x，端口 8080）按此实现后，前端把 mock 开关改为 false 即可无缝联调。
 > 文中「管理端」= admin-web（Vue 3），「小程序端」= miniprogram（微信原生）。
 >
-> **合计：REST 42 个 + WebSocket 端点 1 个。**
+> **合计：REST 43 个 + WebSocket 端点 1 个。**
 
 ## 1. 全局约定
 
@@ -50,7 +50,7 @@
 
 | # | 方法 | 路径 | 请求体 | data 出参 | 说明 |
 |---|------|------|--------|-----------|------|
-| 13 | POST | `/api/auth/wx-login` | `{ code }` | `{ token, userId, nickname }` | wx.login 的 code 换 token；**模拟登录即可**（开发期不对 code 做 wx.qq.com 校验也能跑通） |
+| 13 | POST | `/api/auth/wx-login` | `{ code }` | `{ token, userId, nickname, openId }` | wx.login 的 code 换 token；**模拟登录即可**（开发期不对 code 做 wx.qq.com 校验也能跑通）；`openId` 为扫码签到场景所需（见 43 号，`miniprogram/pages/checkin` 消费） |
 
 投票页（pages/vote）目前为业务占位骨架，暂不需要接口；业务定稿后在此文档追加。
 
@@ -74,7 +74,7 @@
 >
 > 人员二维码：前端 `qrcode` 库本地生成（占位内容「绑定/签到链接 + openId」）；若需微信原生小程序码（wxacode.getUnlimited），后端需另加接口（如 `GET /api/people/{id}/qrcode`），届时在此文档补充。
 
-### 3.4 活动管理 + 活动人员关联（9 个，✅ 后端已就绪 · 全 POST · 基础路径 `/api/admin/activity`、`/api/admin/unActivityPeople`）
+### 3.4 活动管理 + 活动人员关联（10 个，21~29 号 ✅ 后端已就绪 · 全 POST · 基础路径 `/api/admin/activity`、`/api/admin/unActivityPeople`）
 
 > 契约来源：`choujiangDemo/docs/ActivityApi.md`、`choujiangDemo/docs/UnActivityPeopleApi.md`。约定：**全部 POST**（参数不进 URL、PUT/DELETE 不经网关）；鉴权暂不校验；错误字段名为 `msg`；`enable`/`sign` 为 JSON 布尔值（非 0/1）；时间字段 ISO 格式带 `T`（前端展示自行转空格）；活动 1 — N 人员，人员从员工池（15 号）按 peopleCode 勾选加入。
 
@@ -89,8 +89,9 @@
 | 27 | POST | `/api/admin/unActivityPeople/activity/{code}` | — | `[{ ...关联记录 }]` | 按活动编码查人员关联记录（无记录返回空数组 `[]`，不算错误） |
 | 28 | POST | `/api/admin/unActivityPeople/{id}/sign` | — | 签到后的关联记录 | 签到（sign 置 true，**重复签到报错**）——管理端暂未消费，员工扫码签到由小程序端发起 |
 | 29 | POST | `/api/admin/unActivityPeople/{id}/delete` | — | — | 移除活动人员（**按关联记录 id，非人员 id**；换绑活动/人员不支持 update，走删除重加） |
+| 43 | POST | `/api/admin/unActivityPeople/checkin` | `{ activityCode, peopleCode, openId, qrToken }` | 签到后的关联记录 | **小程序扫码签到**：员工扫管理端「签到二维码」后由小程序端发起，sign 置 true（**重复签到报错**）；`qrToken` 为二维码携带的 token 值——⚠️ 前端现为随机生成占位（`peopleSignQr.vue` buildQrContent），后端实现时确认校验策略（签发接口 / 仅记录 / 忽略），并校验 activityCode + peopleCode 存在关联记录；与 28 号（按关联记录 id 签到）并存，本接口供小程序端无关联记录 id 的扫码场景使用 |
 
-> 人员签到页（`admin-web/src/views/people/peopleSign.vue`）当前仅展示签到状态（27 号返回的 `sign`）并出示签到二维码（前端 qrcode 本地生成，内容为占位签到链接「/checkin?activityId=xx&openId=xx」）；员工扫码后由小程序端调 28 号完成签到。
+> 人员签到二维码（`admin-web/src/views/people/peopleSignQr.vue`）：前端 qrcode 本地生成，内容为签到链接「/checkin?activityCode=xx&peopleCode=xx&token=xx」；员工微信扫码打开小程序签到页（`miniprogram/pages/checkin`），授权换 openId 后调 43 号完成签到（`peopleSign.vue` 弹窗二维码仍为旧占位格式，后续统一时再同步）。
 
 ### 3.5 奖品管理（6 个，✅ 后端已就绪 · 全 POST · 基础路径 `/api/admin/prize`）
 
@@ -151,9 +152,11 @@
 | `admin-web/src/views/people/people.vue` | 14~20 号 REST（人员管理，✅ 后端已就绪） |
 | `admin-web/src/views/activity/index.vue` | 21~25 号（活动 CRUD）+ 26/27/29 号（活动人员关联，人员从 15 号人员池勾选）REST（✅ 后端已就绪） |
 | `admin-web/src/views/people/peopleSign.vue` | 22 号（活动下拉）+ 27 号（按活动编码查关联记录，sign 即签到状态）+ 前端本地生成签到二维码 |
+| `admin-web/src/views/people/peopleSignQr.vue` | 22 号（活动下拉）+ 27 号（`?sign=false` 只查未签到）+ 前端本地生成签到二维码（43 号入参来源） |
 | `admin-web/src/views/prize/index.vue` | 30~35 号 REST（奖品管理，✅ 后端已就绪） |
 | `admin-web/src/views/activity/questionIndex.vue` | 22 号（活动列表，前端过滤 activityType=1 只留问卷活动）+ 36/38/41/42 号（新增/按活动查题/更新/删除题目，✅ 后端已就绪） |
 | `miniprogram/pages/login` | 13 号 POST /auth/wx-login |
+| `miniprogram/pages/checkin` | 13 号（wx.login 换 openId）+ 43 号扫码签到 |
 | `miniprogram/pages/number` | WS 的 ASSIGN（显示我的号码）/ DRAW_START（呼吸待开）/ DRAW_RESULT（中奖高亮+振动） |
 
 ## 6. 建议实现顺序
