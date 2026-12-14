@@ -4,7 +4,7 @@
 > 后端（Spring Boot 2.7.x，端口 8080）按此实现后，前端把 mock 开关改为 false 即可无缝联调。
 > 文中「管理端」= admin-web（Vue 3），「小程序端」= miniprogram（微信原生）。
 >
-> **合计：REST 33 个 + WebSocket 端点 1 个。**
+> **合计：REST 42 个 + WebSocket 端点 1 个。**
 
 ## 1. 全局约定
 
@@ -22,7 +22,9 @@
 | Participant 人员 | name, phone | phone 选填；属于某个奖项（1 奖项 — N 人员） |
 | People 人员 | id, peopleCode, peopleName, peopleType, peopleCom, peopleOpenId | 全局人员池；peopleType：0 员工 / 1 访客；peopleCom：0 研发部 / 1 商务部 / 2 财务部门 / 4 总经办（**没有 3**）；✅ 后端已提供（见 3.3，全 POST） |
 | Round 轮次（可选） | awardId, status, winners | status: idle/assigned/drawing/result；winners: `[{number, name}]` |
-| Activity 活动 | id, code, name, startTime, endTime, enabled, members | code=活动编码（可留空由后端按「ACT+年月日+序号」生成）；enabled=是否生效；members=活动人员集合（从员工池按员工 id 勾选复制） |
+| Activity 活动 | id, activityCode, activityName, activityType, beginTime, endTime, enable | activityCode=活动编码（唯一，**新增不传由后端生成**，前缀 ACT）；activityType=活动类型（0 普通 / 1 问卷 / 2 抽奖，可能扩展，前端枚举见 `admin-web/src/utils/activityEnums.js`）；enable=是否启用（JSON 布尔，默认 true）；时间 ISO 带 T；✅ 后端已提供（见 3.4，全 POST） |
+| UnActivityPeople 活动人员关联 | id, unCode, activityCode, peopleCode, enable, sign, createTime | 活动与人员按 activityCode + peopleCode 关联（**组合唯一**）；sign=签到标识（走后端 /sign 专用接口维护）；createTime 后端维护前端只读；✅ 后端已提供（见 3.4，全 POST）；姓名/部门/openId 不在记录上，前端拿 15 号人员池按 peopleCode 拼接展示 |
+| UnActivityProblem 问卷题目 | id, problemCode, problemSignCode, activityCode, problemName, problemNum, problemNo, isRadio, enable, addTime, updateTime | 题目挂在活动 activityCode 下（问卷活动 activityType=1 专属）；problemCode=题目编码（**新增不传由后端生成**，前缀 UNPR，页面不展示、编辑时回传查重）；problemSignCode=问题标识码（统计用，同码允许多条不查重，新增不传由后端生成前缀 UNS，页面新建/编辑必填由用户填写）；problemNum=选项配置内容（长文本可空，语义以业务为准）；problemNo=问题顺序（可空，按活动查题按它升序）；isRadio/enable=布尔（新增默认 true）；addTime/updateTime 后端维护前端只读；✅ 后端已提供（见 3.6，全 POST） |
 | Prize 奖品 | id, prizeCode, prizeName, prizeNum, enable, addTime, updateTime | prizeCode=奖品编码（唯一，不传由后端生成，前缀 PZ）；prizeNum=数量(≥0)；enable=是否启用（JSON 布尔，默认 true）；addTime/updateTime 后端维护前端只读；✅ 后端已提供（见 3.5，全 POST） |
 
 ## 3. REST 接口清单
@@ -66,27 +68,29 @@
 | 19 | POST | `/api/admin/people/{id}/update` | 任意部分字段（同 14） | 更新后的 People | 更新（只覆盖传入字段） |
 | 20 | POST | `/api/admin/people/{id}/delete` | — | — | 删除人员 |
 
-> People 表暂无 `checkIn`（签到标识）/ `winAwardId`（中奖奖项）字段：签到状态在「人员签到配置」页按活动维度展示（待活动/签到模块接口）；中奖回填待开奖模块后端补充后在此追加接口。
+> People 表暂无 `checkIn`（签到标识）/ `winAwardId`（中奖奖项）字段：签到状态在 unActivityPeople 关联表的 `sign` 字段上（见 3.4，「人员签到配置」页按活动维度展示）；中奖回填待开奖模块后端补充后在此追加接口。
 >
 > 批量导入：后端暂无导入接口，前端解析文本后逐行调 14 号（每行「编码,姓名,类型,部门」，失败即中止并提示已完成条数）。
 >
 > 人员二维码：前端 `qrcode` 库本地生成（占位内容「绑定/签到链接 + openId」）；若需微信原生小程序码（wxacode.getUnlimited），后端需另加接口（如 `GET /api/people/{id}/qrcode`），届时在此文档补充。
 
-### 3.4 活动管理（7 个，活动 1 — N 人员，人员从员工池勾选加入）
+### 3.4 活动管理 + 活动人员关联（9 个，✅ 后端已就绪 · 全 POST · 基础路径 `/api/admin/activity`、`/api/admin/unActivityPeople`）
+
+> 契约来源：`choujiangDemo/docs/ActivityApi.md`、`choujiangDemo/docs/UnActivityPeopleApi.md`。约定：**全部 POST**（参数不进 URL、PUT/DELETE 不经网关）；鉴权暂不校验；错误字段名为 `msg`；`enable`/`sign` 为 JSON 布尔值（非 0/1）；时间字段 ISO 格式带 `T`（前端展示自行转空格）；活动 1 — N 人员，人员从员工池（15 号）按 peopleCode 勾选加入。
 
 | # | 方法 | 路径 | 请求体 | data 出参 | 说明 |
 |---|------|------|--------|-----------|------|
-| 21 | GET | `/api/activities` | — | `[{ id, code, name, startTime, endTime, enabled, memberCount }]` | 活动列表（列表不含人员明细） |
-| 22 | POST | `/api/activities` | `{ code, name, startTime, endTime, enabled }` | 新建的活动 | 新增；code 留空由后端生成；人员集合初始为空 |
-| 23 | PUT | `/api/activities/{id}` | 同 22 | — | 编辑（不覆盖已配置的人员集合） |
-| 24 | DELETE | `/api/activities/{id}` | — | — | 删除活动（级联删除其人员集合） |
-| 25 | GET | `/api/activities/{id}/members` | — | `[{ id, name, personType, department, openId, checkIn }]` | 活动人员列表 |
-| 26 | POST | `/api/activities/{id}/members` | `{ personIds: [员工 id] }` | 实际加入人数 | 批量添加（已在名单中的 id 自动跳过，不报错） |
-| 27 | DELETE | `/api/activities/{id}/members/{personId}` | — | — | 移除活动成员（按员工 id） |
+| 21 | POST | `/api/admin/activity` | `{ activityName, activityType?, beginTime?, endTime?, enable? }` | 新建的 Activity（含 id、生成的编码） | 新增；activityName 必填；**activityCode 不传由后端生成**（前缀 ACT）；activityType 不传默认 0（普通活动）；传了时间则校验 begin <= end |
+| 22 | POST | `/api/admin/activity/list` | —（`?enable=true` 只查生效 / `?enable=false` 只查未生效，可不传查全部） | `[{ ...Activity }]` | 活动列表（enable 在 URL query 上，按 id 倒序） |
+| 23 | POST | `/api/admin/activity/{id}` | — | Activity | 活动详情 |
+| 24 | POST | `/api/admin/activity/{id}/update` | 任意部分字段（同 21，可含 activityCode 参与查重） | 更新后的 Activity | 更新（只覆盖传入字段；时间窗口合并库中原值后校验） |
+| 25 | POST | `/api/admin/activity/{id}/delete` | — | — | 删除活动（是否级联清理其人员关联记录文档未说明，待后端确认） |
+| 26 | POST | `/api/admin/unActivityPeople` | `{ activityCode, peopleCode, unCode? }` | 新建的关联记录 | 添加活动人员；同组合重复报「该人员已在活动中」；**后端无批量接口，前端逐条循环调，失败即中止并提示已完成条数** |
+| 27 | POST | `/api/admin/unActivityPeople/activity/{code}` | — | `[{ ...关联记录 }]` | 按活动编码查人员关联记录（无记录返回空数组 `[]`，不算错误） |
+| 28 | POST | `/api/admin/unActivityPeople/{id}/sign` | — | 签到后的关联记录 | 签到（sign 置 true，**重复签到报错**）——管理端暂未消费，员工扫码签到由小程序端发起 |
+| 29 | POST | `/api/admin/unActivityPeople/{id}/delete` | — | — | 移除活动人员（**按关联记录 id，非人员 id**；换绑活动/人员不支持 update，走删除重加） |
 
-> 时间格式统一 `YYYY-MM-DD HH:mm:ss`；`enabled=false` 表示未生效（前端仅作展示标识）。
->
-> 人员签到页（`admin-web/src/views/people/peopleSign.vue`）当前仅展示签到状态并出示签到二维码（前端 qrcode 本地生成，内容为占位签到链接「/checkin?activityId=xx&openId=xx」）；员工扫码后的**签到接口（如 `POST /api/activities/{id}/checkin { openId }`）待业务定稿后在此补充**。
+> 人员签到页（`admin-web/src/views/people/peopleSign.vue`）当前仅展示签到状态（27 号返回的 `sign`）并出示签到二维码（前端 qrcode 本地生成，内容为占位签到链接「/checkin?activityId=xx&openId=xx」）；员工扫码后由小程序端调 28 号完成签到。
 
 ### 3.5 奖品管理（6 个，✅ 后端已就绪 · 全 POST · 基础路径 `/api/admin/prize`）
 
@@ -94,14 +98,29 @@
 
 | # | 方法 | 路径 | 请求体 | data 出参 | 说明 |
 |---|------|------|--------|-----------|------|
-| 28 | POST | `/api/admin/prize` | `{ prizeName, prizeNum, enable }` | 新建的 Prize（含 id、生成的编码） | 新增；prizeName 必填；**prizeCode 不传由后端生成**（前缀 PZ），传了则校验唯一并采用；enable 不传默认 true |
-| 29 | POST | `/api/admin/prize/list` | —（`?enable=true` 只查启用 / `?enable=false` 只查停用，可不传查全部） | `[{ ...Prize }]` | 奖品列表（enable 在 URL query 上，按 id 倒序） |
-| 30 | POST | `/api/admin/prize/{id}` | — | Prize | 奖品详情 |
-| 31 | POST | `/api/admin/prize/code/{code}` | — | Prize | 按奖品编码查询 |
-| 32 | POST | `/api/admin/prize/{id}/update` | 任意部分字段（同 28） | 更新后的 Prize | 更新（只覆盖传入字段；addTime 不可改，updateTime 后端自动刷新） |
-| 33 | POST | `/api/admin/prize/{id}/delete` | — | — | 删除奖品 |
+| 30 | POST | `/api/admin/prize` | `{ prizeName, prizeNum, enable }` | 新建的 Prize（含 id、生成的编码） | 新增；prizeName 必填；**prizeCode 不传由后端生成**（前缀 PZ），传了则校验唯一并采用；enable 不传默认 true |
+| 31 | POST | `/api/admin/prize/list` | —（`?enable=true` 只查启用 / `?enable=false` 只查停用，可不传查全部） | `[{ ...Prize }]` | 奖品列表（enable 在 URL query 上，按 id 倒序） |
+| 32 | POST | `/api/admin/prize/{id}` | — | Prize | 奖品详情 |
+| 33 | POST | `/api/admin/prize/code/{code}` | — | Prize | 按奖品编码查询 |
+| 34 | POST | `/api/admin/prize/{id}/update` | 任意部分字段（同 30） | 更新后的 Prize | 更新（只覆盖传入字段；addTime 不可改，updateTime 后端自动刷新） |
+| 35 | POST | `/api/admin/prize/{id}/delete` | — | — | 删除奖品 |
 
 > 奖品（Prize）与奖项（Award，其 `prize` 字段目前为文本）的关系待业务定稿：是「奖项引用奖品」还是保持文本，确定后在此追加关联字段/接口；抽中扣减库存同理。
+
+### 3.6 问卷题目（7 个，✅ 后端已就绪 · 全 POST · 基础路径 `/api/admin/unActivityProblem`）
+
+> 契约来源：`choujiangDemo/docs/UnActivityProblemApi.md`。问卷活动（activityType=1，见 3.4）专属：题目挂在活动 activityCode 下，换活动=删除重建。约定同 3.3/3.4：**全部 POST**；错误字段名为 `msg`；`isRadio`/`enable` 为 JSON 布尔值（多选需显式传 `isRadio: false`，不传一律按单选处理）；时间字段 ISO 带 `T`。
+> 注意：后端无「答案数量」字段——`problemNum` 为选项配置内容长文本（如 `非常满意|满意|一般`，语义以业务定稿为准）；此前需求中的「答案数量（单选默认 1）」概念未落库，业务定稿后在此追加。
+
+| # | 方法 | 路径 | 请求体 | data 出参 | 说明 |
+|---|------|------|--------|-----------|------|
+| 36 | POST | `/api/admin/unActivityProblem` | `{ activityCode, problemName, problemSignCode, problemNum?, problemNo?, isRadio?, enable? }` | 新建的题目（含 id、生成的编码） | 新增；problemName/problemSignCode 必填；**problemCode 不传由后端生成**（前缀 UNPR；标识码 problemSignCode 不传后端生成前缀 UNS）；isRadio/enable 不传默认 true；problemNo 传了不能为负 |
+| 37 | POST | `/api/admin/unActivityProblem/list` | —（`?enable=true` 只查启用 / `?enable=false` 只查禁用，可不传查全部） | `[{ ...题目 }]` | 题目列表（enable 在 URL query 上，按 id 倒序） |
+| 38 | POST | `/api/admin/unActivityProblem/activity/{code}` | — | `[{ ...题目 }]` | 按活动编码查题目列表（**按 problemNo 升序**，同序号按 id 兜底；无题目返回空数组 `[]`，不算错误） |
+| 39 | POST | `/api/admin/unActivityProblem/code/{code}` | — | 题目 | 按问题编码查询 |
+| 40 | POST | `/api/admin/unActivityProblem/{id}` | — | 题目 | 题目详情 |
+| 41 | POST | `/api/admin/unActivityProblem/{id}/update` | 任意部分字段（problemCode 传了会和别的问题查重；problemSignCode 传了即改，不查重） | 更新后的题目 | 更新（只覆盖传入字段；addTime 不可改，updateTime 后端自动刷新） |
+| 42 | POST | `/api/admin/unActivityProblem/{id}/delete` | — | — | 删除题目（删除是否影响已提交的答卷数据待后端确认） |
 
 ## 4. WebSocket 协议（关键）
 
@@ -130,16 +149,17 @@
 | `admin-web/src/views/Console.vue` | 2~12 号 REST + WS 的 ASSIGN / DRAW_START / DRAW_RESULT |
 | `admin-web/src/views/Login.vue` | 1 号 POST /auth/login |
 | `admin-web/src/views/people/people.vue` | 14~20 号 REST（人员管理，✅ 后端已就绪） |
-| `admin-web/src/views/activity/index.vue` | 21~27 号 REST（活动管理，人员从 15 号人员池勾选） |
-| `admin-web/src/views/people/peopleSign.vue` | 21 号（活动下拉）+ 25 号（该活动人员列表）+ 前端本地生成签到二维码 |
-| `admin-web/src/views/prize/index.vue` | 28~33 号 REST（奖品管理，✅ 后端已就绪） |
+| `admin-web/src/views/activity/index.vue` | 21~25 号（活动 CRUD）+ 26/27/29 号（活动人员关联，人员从 15 号人员池勾选）REST（✅ 后端已就绪） |
+| `admin-web/src/views/people/peopleSign.vue` | 22 号（活动下拉）+ 27 号（按活动编码查关联记录，sign 即签到状态）+ 前端本地生成签到二维码 |
+| `admin-web/src/views/prize/index.vue` | 30~35 号 REST（奖品管理，✅ 后端已就绪） |
+| `admin-web/src/views/activity/questionIndex.vue` | 22 号（活动列表，前端过滤 activityType=1 只留问卷活动）+ 36/38/41/42 号（新增/按活动查题/更新/删除题目，✅ 后端已就绪） |
 | `miniprogram/pages/login` | 13 号 POST /auth/wx-login |
 | `miniprogram/pages/number` | WS 的 ASSIGN（显示我的号码）/ DRAW_START（呼吸待开）/ DRAW_RESULT（中奖高亮+振动） |
 
 ## 6. 建议实现顺序
 
 1. **先通链路**：WS 端点 + 1 / 2 / 3 / 7 / 11 / 12 → 登录、建奖项、导入名单、跑通「开启→开奖」全流程。
-2. **再补细节**：4 / 5 / 6 / 8 / 9 / 10（编辑删除、单个添加、按号码删除、清空）+ 14~20（人员管理，✅ 后端已提供）+ 21~27（活动管理）+ 28~33（奖品管理，✅ 后端已提供）。
+2. **再补细节**：4 / 5 / 6 / 8 / 9 / 10（编辑删除、单个添加、按号码删除、清空）+ 14~20（人员管理，✅ 后端已提供）+ 21~29（活动管理 + 活动人员关联，✅ 后端已提供）+ 30~35（奖品管理，✅ 后端已提供）+ 36~42（问卷题目，✅ 后端已提供）。
 3. **最后**：13 号 wx-login。
 
 ## 7. 联调开关（后端就绪后前端切换）

@@ -9,7 +9,6 @@
 
 const delay = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
-import { peopleComLabel } from './peopleEnums'
 
 // ⚠️ 假数据：奖项列表（quota=中奖人数，prize=奖品内容，participants=该奖项的参与人员集合）
 let awards = [
@@ -196,137 +195,13 @@ export async function mockClearAwardParticipants(awardId) {
 
 // 人员管理（People）✅ 已接真实后端，mock 已整体移除（真实实现见 api/index.js 人员管理段，导入解析见 utils/peopleEnums.js）
 
-// ==================== 活动管理（活动 1 — N 人员，人员从员工池勾选加入） ====================
-// ⚠️ 假数据：活动列表（业务占位，待活动管理接口完成后替换）
-// Activity 字段：code=活动编码 / name=活动名称 / startTime / endTime / enabled=是否生效
-// members=活动人员集合（从人员池按 id 复制 { id, name, personType, department, openId, checkIn }）
-
-/** 员工池人员 → 活动成员（映射为活动人员契约字段；checkIn 待签到模块支持，默认未签到） */
-function toMember(p) {
-  return {
-    id: p.id,
-    name: p.peopleName,
-    personType: p.peopleType === 1 ? 'visitor' : 'employee',
-    department: peopleComLabel(p.peopleCom),
-    openId: p.peopleOpenId,
-    checkIn: false
-  }
-}
-
-function findActivity(activityId) {
-  const activity = activities.find((a) => a.id === activityId)
-  if (!activity) throw new Error('活动不存在')
-  return activity
-}
-
-let activities = [
-  {
-    id: 1,
-    code: 'ACT20261220',
-    name: '12月员工年会抽奖',
-    startTime: '2026-12-20 18:00:00',
-    endTime: '2026-12-20 21:00:00',
-    enabled: true,
-    // ⚠️ 假数据：活动成员为演示占位（人员管理已走真实后端，此处成员与人员池 mock 解耦）
-    members: [
-      { id: 1, name: '张三', personType: 'employee', department: '研发部', openId: 'mock-openid-zhangsan', checkIn: false },
-      { id: 2, name: '李四', personType: 'employee', department: '研发部', openId: 'mock-openid-lisi', checkIn: false },
-      { id: 4, name: '赵六', personType: 'employee', department: '财务部门', openId: 'mock-openid-zhaoliu', checkIn: false }
-    ]
-  },
-  {
-    id: 2,
-    code: 'ACT20270101',
-    name: '元旦迎新抽奖',
-    startTime: '2027-01-01 10:00:00',
-    endTime: '2027-01-01 12:00:00',
-    enabled: false,
-    members: []
-  }
-]
-let nextActivityId = 3
-
-/** 紧凑日期串（活动编码自动生成用） */
-function dateCompact(d = new Date()) {
-  const pad = (n) => String(n).padStart(2, '0')
-  return `${d.getFullYear()}${pad(d.getMonth() + 1)}${pad(d.getDate())}`
-}
-
-export async function mockGetActivities() {
-  await delay(200)
-  // 列表不返回 members 明细（配置人员抽屉里单独拉），只带人数
-  return activities.map((a) => ({
-    id: a.id,
-    code: a.code,
-    name: a.name,
-    startTime: a.startTime,
-    endTime: a.endTime,
-    enabled: a.enabled,
-    memberCount: a.members.length
-  }))
-}
-
-export async function mockSaveActivity({ id, code, name, startTime, endTime, enabled }) {
-  await delay(200)
-  if (!name || !name.trim()) throw new Error('活动名称必填')
-  if (startTime && endTime && startTime >= endTime) throw new Error('结束时间须晚于开始时间')
-  const data = {
-    code: (code || '').trim(),
-    name: name.trim(),
-    startTime: startTime || '',
-    endTime: endTime || '',
-    enabled: !!enabled
-  }
-  if (id) {
-    const target = findActivity(id)
-    // 编辑时不改动已配置的人员集合
-    Object.assign(target, data)
-    return { ...data, id: target.id }
-  }
-  const seq = String(activities.length + 1).padStart(3, '0')
-  // 活动编码留空时按「ACT + 年月日 + 序号」自动生成
-  const created = { id: nextActivityId++, members: [], ...data, code: data.code || `ACT${dateCompact()}${seq}` }
-  activities.push(created)
-  return { ...data, id: created.id }
-}
-
-export async function mockDeleteActivity(id) {
-  await delay(200)
-  activities = activities.filter((a) => a.id !== id)
-}
-
-export async function mockGetActivityMembers(activityId) {
-  await delay(200)
-  return findActivity(activityId).members.map((m) => ({ ...m }))
-}
-
-/**
- * 从人员池批量添加活动成员（personIds 为人员 id 数组，已在名单中的自动跳过）
- * personList：人员完整对象列表（页面把人员池数据一并传入，mock 据此构造成员展示字段；真实后端只用 personIds）
- */
-export async function mockAddActivityMembers(activityId, personIds, personList) {
-  await delay(250)
-  const activity = findActivity(activityId)
-  const ids = (personIds || []).map(Number)
-  if (!ids.length) throw new Error('请先在员工池中勾选人员')
-  let added = 0
-  ids.forEach((pid) => {
-    if (activity.members.some((m) => m.id === pid)) return
-    const person = (personList || []).find((p) => p.id === pid)
-    if (!person) throw new Error(`人员 ${pid} 不存在`)
-    activity.members.push(toMember(person))
-    added++
-  })
-  return added
-}
-
-export async function mockRemoveActivityMember(activityId, personId) {
-  await delay(200)
-  const activity = findActivity(activityId)
-  activity.members = activity.members.filter((m) => m.id !== personId)
-}
+// 活动管理（Activity）与活动人员关联（UnActivityPeople）✅ 已接真实后端，mock 已整体移除
+// （真实实现见 api/index.js 活动管理 / 活动人员关联段；关联记录只存编码，姓名/部门/openId 由页面拿人员列表按 peopleCode 拼接）
 
 // 奖品管理（Prize）✅ 已接真实后端，mock 已整体移除（真实实现见 api/index.js 奖品管理段）
+
+// 问卷题目（UnActivityProblem）✅ 已接真实后端，mock 已整体移除
+// （真实实现见 api/index.js 问卷题目段；problemNum 为选项配置长文本、语义以业务为准，题目编码 problemCode 页面不展示）
 
 // ==================== 抽奖控制 ====================
 

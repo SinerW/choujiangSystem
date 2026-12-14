@@ -1,6 +1,6 @@
 import { createRouter, createWebHistory } from 'vue-router'
 
-// 管理端页面：登录页、首页（模块导航）、控制台页、员工管理页、奖品管理页、活动管理页
+// 管理端页面：登录页、首页（模块导航）、控制台页、员工管理页、奖品管理页、活动管理页、问卷配置页
 const routes = [
   { path: '/', redirect: '/home' },
   {
@@ -43,6 +43,12 @@ const routes = [
     name: 'Activity',
     component: () => import('../views/activity/index.vue'),
     meta: { requiresAuth: true, title: '活动管理' }
+  },
+  {
+    path: '/activity/question',
+    name: 'QuestionIndex',
+    component: () => import('../views/activity/questionIndex.vue'),
+    meta: { requiresAuth: true, title: '问卷配置' }
   }
   // 业务占位，后续在此扩展：如「历史开奖记录」等页面
 ]

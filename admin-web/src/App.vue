@@ -38,8 +38,7 @@
           </template>
           <el-menu-item index="/people/sign">人员签到配置</el-menu-item>
           <el-menu-item index="/console">抽奖配置</el-menu-item>
-          <!-- 业务占位，后续在此扩展：问卷配置（页面与路由未定，先占位禁用） -->
-          <el-menu-item index="questionnaire-placeholder" disabled>问卷配置</el-menu-item>
+          <el-menu-item index="/activity/question">问卷配置</el-menu-item>
           <!-- 活动列表页保持可达（新菜单未指定其归属，先挂在「活动配置」下，不需要的话删掉这行即可） -->
           <el-menu-item index="/activity">活动管理</el-menu-item>
         </el-sub-menu>

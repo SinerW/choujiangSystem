@@ -11,7 +11,7 @@
               class="activity-select"
               @change="handleActivityChange"
             >
-              <el-option v-for="a in activities" :key="a.id" :label="a.name" :value="a.id" />
+              <el-option v-for="a in activities" :key="a.id" :label="a.activityName" :value="a.id" />
             </el-select>
           </div>
         </template>
@@ -62,7 +62,7 @@
       <div class="qr-box">
         <img v-if="qrDataUrl" :src="qrDataUrl" class="qr-img" alt="签到二维码" />
         <div class="qr-meta">
-          {{ qrEmployee ? qrEmployee.name : '' }} · {{ currentActivity ? currentActivity.name : '' }}
+          {{ qrEmployee ? qrEmployee.name : '' }} · {{ currentActivity ? currentActivity.activityName : '' }}
         </div>
         <div class="qr-content">{{ qrContent }}</div>
         <div class="muted">业务占位：扫码内容为签到链接（员工扫码后由小程序端发起签到），后续按实际业务调整</div>
@@ -75,30 +75,59 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import QRCode from 'qrcode'
-import { getActivities, getActivityMembers } from '../../api'
+import { getActivities, getActivityMembers, getPeople } from '../../api'
+import { peopleComLabel } from '../../utils/peopleEnums'
 
 const activities = ref([])
 const activityId = ref(null)
-const members = ref([])
+const memberRecords = ref([]) // 该活动的人员关联记录（只存 peopleCode / sign 等，展示字段靠员工池拼接）
+const peoplePool = ref([]) // 全局员工池（复用员工管理 getPeople 接口）
 const loading = ref(false)
 
 const currentActivity = computed(
   () => activities.value.find((a) => a.id === activityId.value) || null
 )
+
+/** 员工池 peopleCode → 人员对象 */
+const peopleMap = computed(() => new Map(peoplePool.value.map((p) => [p.peopleCode, p])))
+
+/** 关联记录 + 员工池拼接出展示行（用 computed 保持响应：员工池后到时行数据自动补全）；人员已删除时兜底显示员工编码 */
+const members = computed(() =>
+  memberRecords.value.map((rec) => {
+    const p = peopleMap.value.get(rec.peopleCode)
+    return {
+      id: rec.id, // 关联记录 id
+      name: (p && p.peopleName) || rec.peopleCode,
+      department: p ? peopleComLabel(p.peopleCom) : '',
+      openId: (p && p.peopleOpenId) || '',
+      personType: p && p.peopleType === 1 ? 'visitor' : 'employee',
+      checkIn: !!rec.sign, // 后端字段名为 sign
+      activityCode: rec.activityCode,
+      activityName: currentActivity.value ? currentActivity.value.activityName : ''
+    }
+  })
+)
+
 const checkedCount = computed(() => members.value.filter((m) => m.checkIn).length)
 
 async function loadData() {
-  try { activities.value = (await getActivities()) || [] } catch (e) { /* 已统一弹错 */ }
+  // 活动列表与员工池并行加载；员工池供关联记录拼接姓名/部门/openId
+  try {
+    const [list, pool] = await Promise.all([getActivities(), getPeople()])
+    activities.value = list || []
+    peoplePool.value = pool || []
+  } catch (e) { /* 已统一弹错 */ }
 }
 
 onMounted(loadData)
 
-// 切换活动 → 加载该活动配置的人员列表（复用活动管理「活动人员列表」接口）
+// 切换活动 → 按活动编码查该活动的人员关联记录（unActivityPeople 接口）
 async function handleActivityChange() {
-  if (!activityId.value) { members.value = []; return }
+  const act = currentActivity.value
+  if (!act) { memberRecords.value = []; return }
   loading.value = true
   try {
-    members.value = (await getActivityMembers(activityId.value)) || []
+    memberRecords.value = (await getActivityMembers(act.activityCode)) || []
   } catch (e) { /* 已统一弹错 */ } finally {
     loading.value = false
   }
