@@ -4,165 +4,305 @@
       <el-card shadow="never">
         <template #header>
           <div class="card-head">
-            <span>人员签到（仅展示「普通活动」类型；选择活动后查看该活动人员的签到情况，点「签到二维码」出示给员工扫码）</span>
-            <el-select
-              v-model="activityId"
-              placeholder="选择活动"
-              class="activity-select"
-              @change="handleActivityChange"
-            >
-              <el-option v-for="a in activities" :key="a.id" :label="a.activityName" :value="a.id" />
-            </el-select>
+            <span>签到活动列表（仅展示「普通活动」类型；点「配置人员」在抽屉中维护活动名单）</span>
+            <!-- 本页只允许新增普通活动（activityType 固定 0，不开放类型选择） -->
+            <el-button type="primary" size="small" @click="handleAdd">新增活动</el-button>
           </div>
         </template>
 
-        <el-table v-loading="loading" :data="members" border size="small">
-          <el-table-column prop="name" label="员工名称" width="230" />
-          <el-table-column prop="department" label="员工部门" width="230">
-            <template #default="{ row }">{{ row.department || '—' }}</template>
+        <el-table :data="activities" border size="small">
+          <el-table-column prop="activityCode" label="活动编码" width="170">
+            <template #default="{ row }">{{ row.activityCode || '—' }}</template>
           </el-table-column>
-          <el-table-column prop="activityCode" label="活动编码" width="230" />
-          <el-table-column prop="activityName" label="活动名称" width="230" />
-          <el-table-column label="员工类型" width="120">
+          <el-table-column prop="activityName" label="活动名称" min-width="150" />
+          <el-table-column prop="beginTime" label="活动开始时间" width="165">
+            <template #default="{ row }">{{ fmtTime(row.beginTime) || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="endTime" label="活动结束时间" width="165">
+            <template #default="{ row }">{{ fmtTime(row.endTime) || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="是否生效" width="90">
             <template #default="{ row }">
-              <el-tag size="small" :type="row.personType === 'visitor' ? 'warning' : 'primary'" effect="plain">
-                {{ row.personType === 'visitor' ? '访客' : '员工' }}
+              <el-tag size="small" :type="row.enable ? 'success' : 'info'" effect="plain">
+                {{ row.enable ? '生效' : '未生效' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="是否签到" width="120">
+          <!-- 操作只留配置人员；编辑/删除活动与问卷、题目配置不在本页 -->
+          <el-table-column label="操作" width="100">
+            <template #default="{ row }">
+              <el-button link type="primary" size="small" @click="handleOpenMemberDrawer(row)">配置人员</el-button>
+            </template>
+          </el-table-column>
+        </el-table>
+        <div class="muted mt10">业务占位，后续在此扩展：扫码签到实时刷新（WS 推送）、签到统计报表</div>
+      </el-card>
+    </div>
+
+    <!-- ===== 新增活动抽屉：表单与问卷配置页一致，activityType 固定 0（本页仅创建普通活动） ===== -->
+    <el-drawer v-model="addDrawerVisible" title="新增活动" size="480px">
+      <el-form label-width="100px">
+        <el-form-item label="活动名称">
+          <el-input v-model="addForm.activityName" placeholder="必填" maxlength="30" />
+        </el-form-item>
+        <el-form-item label="是否自动">
+          <!-- auto：true=自动（活动按起止时间自动生效），false=手动（不关联时间） -->
+          <el-radio-group v-model="addForm.auto">
+            <el-radio :value="true">自动</el-radio>
+            <el-radio :value="false">手动</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <!-- 时间格式：后端约定 ISO 带 T，选择器内用空格格式，保存时做边界转换；仅自动模式显示/填写 -->
+        <el-form-item v-if="addForm.auto" label="活动开始时间">
+          <el-date-picker v-model="addForm.beginTime" type="datetime" placeholder="选择开始时间" value-format="YYYY-MM-DD HH:mm:ss" class="w-full" />
+        </el-form-item>
+        <el-form-item v-if="addForm.auto" label="活动结束时间">
+          <el-date-picker v-model="addForm.endTime" type="datetime" placeholder="选择结束时间" value-format="YYYY-MM-DD HH:mm:ss" class="w-full" />
+        </el-form-item>
+        <el-form-item label="是否生效">
+          <el-switch v-model="addForm.enable" active-text="生效" inactive-text="未生效" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="addDrawerVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSaveActivity">保存</el-button>
+      </template>
+    </el-drawer>
+
+    <!-- ===== 配置人员抽屉：上方已配置名单（含签到状态） + 下方员工池勾选添加（对接 /api/admin/unActivityPeople，按 activityCode + peopleCode 关联） ===== -->
+    <el-drawer v-model="memberDrawerVisible" :title="`配置人员 · ${memberActivity ? memberActivity.activityName : ''}`" size="860px">
+      <template v-if="memberActivity">
+        <div class="drawer-stat">
+          本活动已配置 <b>{{ members.length }}</b> 人，已签到 <b>{{ checkedCount }}</b> 人；在下方员工池勾选后点「添加所选」加入活动
+        </div>
+
+        <el-table :data="memberRows" border size="small" max-height="260" class="mt10">
+          <el-table-column prop="name" label="姓名" width="110" />
+          <el-table-column prop="department" label="部门" width="130">
+            <template #default="{ row }">{{ row.department || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="openId" label="openId" min-width="180" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.openId || '—' }}</template>
+          </el-table-column>
+          <el-table-column label="是否签到" width="90" align="center">
             <template #default="{ row }">
               <el-tag size="small" :type="row.checkIn ? 'success' : 'info'" effect="plain">
                 {{ row.checkIn ? '已签到' : '未签到' }}
               </el-tag>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="120">
+          <el-table-column label="操作" width="70">
             <template #default="{ row }">
-              <!-- 已签到的员工无需再出示二维码，按钮置灰禁用 -->
-              <el-button link type="warning" size="small" :disabled="row.checkIn" @click="handleShowQrCode(row)">签到二维码</el-button>
+              <el-button link type="danger" size="small" @click="handleRemoveMember(row)">删除</el-button>
             </template>
           </el-table-column>
         </el-table>
-        <div v-if="!activityId" class="muted mt10">请先在右上角选择活动</div>
-        <div v-else class="muted mt10">
-          共 {{ members.length }} 人，已签到 {{ checkedCount }} 人。业务占位，后续在此扩展：扫码签到实时刷新（WS 推送）、签到统计
-        </div>
-      </el-card>
-    </div>
 
-    <!-- ===== 签到二维码弹窗（80% 模糊遮罩） ===== -->
-    <el-dialog
-      v-model="qrDialogVisible"
-      :title="qrEmployee ? `签到二维码 · ${qrEmployee.name}` : '签到二维码'"
-      width="340px"
-      align-center
-      modal-class="sign-qr-mask"
-    >
-      <div class="qr-box">
-        <img v-if="qrDataUrl" :src="qrDataUrl" class="qr-img" alt="签到二维码" />
-        <div class="qr-meta">
-          {{ qrEmployee ? qrEmployee.name : '' }} · {{ currentActivity ? currentActivity.activityName : '' }}
+        <div class="mt16 pool-head">
+          <span>员工池（勾选后添加，已在名单中的不可勾选）</span>
+          <el-input v-model="poolKeyword" placeholder="搜索姓名 / 部门" clearable class="pool-kw" :prefix-icon="Search" />
         </div>
-        <div class="qr-content">{{ qrContent }}</div>
-        <div class="muted">业务占位：扫码内容为签到链接（员工扫码后由小程序端发起签到），后续按实际业务调整</div>
-      </div>
-    </el-dialog>
+        <el-table
+          ref="poolTableRef"
+          :data="filteredPool"
+          border
+          size="small"
+          max-height="300"
+          class="mt10"
+          @selection-change="poolSelection = $event"
+        >
+          <el-table-column type="selection" width="42" :selectable="(row) => !memberCodeSet.has(row.peopleCode)" />
+          <el-table-column prop="peopleName" label="姓名" width="110" />
+          <el-table-column label="类型" width="80">
+            <template #default="{ row }">
+              <el-tag size="small" :type="row.peopleType === 1 ? 'warning' : 'primary'" effect="plain">
+                {{ peopleTypeLabel(row.peopleType) }}
+              </el-tag>
+            </template>
+          </el-table-column>
+          <el-table-column label="部门" width="130">
+            <template #default="{ row }">{{ peopleComLabel(row.peopleCom) || '—' }}</template>
+          </el-table-column>
+          <el-table-column prop="peopleOpenId" label="openId" min-width="180" show-overflow-tooltip>
+            <template #default="{ row }">{{ row.peopleOpenId || '—' }}</template>
+          </el-table-column>
+        </el-table>
+        <div class="mt10">
+          <el-button type="primary" size="small" :disabled="!poolSelection.length" @click="handleAddMembers">
+            添加所选（{{ poolSelection.length }}）
+          </el-button>
+        </div>
+        <div class="muted mt10">签到二维码在独立页出示（首页「人员签到」卡片新标签页打开）</div>
+      </template>
+    </el-drawer>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
-import QRCode from 'qrcode'
-import { getActivities, getActivityMembers, getPeople } from '../../api'
-import { peopleComLabel } from '../../utils/peopleEnums'
+import { Search } from '@element-plus/icons-vue'
+import {
+  getActivities, saveActivity,
+  getActivityMembers, addActivityMember, removeActivityMember,
+  getPeople
+} from '../../api'
+import { peopleTypeLabel, peopleComLabel } from '../../utils/peopleEnums'
 
-const activities = ref([])
-const activityId = ref(null)
-const memberRecords = ref([]) // 该活动的人员关联记录（只存 peopleCode / sign 等，展示字段靠员工池拼接）
+const activities = ref([]) // 仅保留普通活动（activityType === 0）
+
+// ----- 新增活动抽屉（activityType 固定 0，本页不允许创建其他类型活动） -----
+const addDrawerVisible = ref(false)
+const addForm = ref({ activityName: '', auto: true, beginTime: '', endTime: '', enable: true })
+
+// ----- 配置人员抽屉 -----
+const memberDrawerVisible = ref(false)
+const memberActivity = ref(null)
+const members = ref([]) // 该活动的人员关联记录（只存 peopleCode / sign，展示字段靠人员池拼接）
+const poolTableRef = ref(null)
 const peoplePool = ref([]) // 全局员工池（复用员工管理 getPeople 接口）
-const loading = ref(false)
+const poolLoaded = ref(false)
+const poolKeyword = ref('')
+const poolSelection = ref([])
 
-const currentActivity = computed(
-  () => activities.value.find((a) => a.id === activityId.value) || null
-)
-
-/** 员工池 peopleCode → 人员对象 */
+/** 人员池 peopleCode → 人员对象（拼接关联记录的展示字段用） */
 const peopleMap = computed(() => new Map(peoplePool.value.map((p) => [p.peopleCode, p])))
 
-/** 关联记录 + 员工池拼接出展示行（用 computed 保持响应：员工池后到时行数据自动补全）；人员已删除时兜底显示员工编码 */
-const members = computed(() =>
-  memberRecords.value.map((rec) => {
+/** 关联记录 + 人员池拼接出展示行（含签到状态）；人员已被删除时兜底显示员工编码 */
+const memberRows = computed(() =>
+  members.value.map((rec) => {
     const p = peopleMap.value.get(rec.peopleCode)
     return {
-      id: rec.id, // 关联记录 id
+      id: rec.id, // 关联记录 id，移除按它调删除接口
       name: (p && p.peopleName) || rec.peopleCode,
       department: p ? peopleComLabel(p.peopleCom) : '',
       openId: (p && p.peopleOpenId) || '',
-      personType: p && p.peopleType === 1 ? 'visitor' : 'employee',
-      checkIn: !!rec.sign, // 后端字段名为 sign
-      activityCode: rec.activityCode,
-      activityName: currentActivity.value ? currentActivity.value.activityName : ''
+      checkIn: !!rec.sign // 后端字段名为 sign
     }
   })
 )
 
-const checkedCount = computed(() => members.value.filter((m) => m.checkIn).length)
+const checkedCount = computed(() => memberRows.value.filter((m) => m.checkIn).length)
+
+/** 已关联人员的编码集合（员工池中已在名单的行禁止勾选；后端约束 activityCode + peopleCode 组合唯一） */
+const memberCodeSet = computed(() => new Set(members.value.map((m) => m.peopleCode)))
+
+/** 员工池按关键字前端过滤 */
+const filteredPool = computed(() => {
+  const kw = poolKeyword.value.trim()
+  if (!kw) return peoplePool.value
+  return peoplePool.value.filter(
+    (p) => (p.peopleName || '').includes(kw) || peopleComLabel(p.peopleCom).includes(kw)
+  )
+})
+
+/** ISO 时间（2026-12-20T18:00:00）→ 展示（2026-12-20 18:00:00），空值由调用处兜底「—」 */
+function fmtTime(t) {
+  return t ? String(t).replace('T', ' ') : ''
+}
 
 async function loadData() {
-  // 活动列表与员工池并行加载；员工池供关联记录拼接姓名/部门/openId
   try {
-    const [list, pool] = await Promise.all([getActivities(), getPeople()])
-    // 本页只服务普通活动（activityType === 0）；问卷活动在问卷管理页维护，不走此签到流程
-    activities.value = (list || []).filter((a) => a.activityType === 0)
-    peoplePool.value = pool || []
+    const list = (await getActivities()) || []
+    // 本页只服务普通活动（activityType === 0）；问卷活动在问卷配置页维护，不走此签到流程
+    activities.value = list.filter((a) => a.activityType === 0)
   } catch (e) { /* 已统一弹错 */ }
 }
 
 onMounted(loadData)
 
-// 切换活动 → 按活动编码查该活动的人员关联记录（unActivityPeople 接口）
-async function handleActivityChange() {
-  const act = currentActivity.value
-  if (!act) { memberRecords.value = []; return }
-  loading.value = true
-  try {
-    memberRecords.value = (await getActivityMembers(act.activityCode)) || []
-  } catch (e) { /* 已统一弹错 */ } finally {
-    loading.value = false
+// ==================== 新增活动（activityType 固定 0，走 /api/admin/activity） ====================
+function handleAdd() {
+  addForm.value = { activityName: '', auto: true, beginTime: '', endTime: '', enable: true }
+  addDrawerVisible.value = true
+}
+
+async function handleSaveActivity() {
+  const f = addForm.value
+  if (!f.activityName || !f.activityName.trim()) { ElMessage.warning('请输入活动名称'); return }
+  // 仅自动模式关联起止时间（必填、结束晚于开始）；手动模式不填不校验
+  if (f.auto) {
+    if (!f.beginTime) { ElMessage.warning('请选择活动开始时间'); return }
+    if (!f.endTime) { ElMessage.warning('请选择活动结束时间'); return }
+    if (f.beginTime >= f.endTime) { ElMessage.warning('结束时间须晚于开始时间'); return }
   }
-}
-
-// ==================== 签到二维码弹窗 ====================
-const qrDialogVisible = ref(false)
-const qrDataUrl = ref('')
-const qrEmployee = ref(null)
-const qrContent = ref('')
-
-// 业务占位，后续在此扩展：二维码内容按实际业务调整
-// 当前默认：签到链接（带活动 id + openId 参数）；员工扫码后由小程序端发起签到
-function buildQrContent(row) {
-  const openId = encodeURIComponent(row.openId || String(row.id))
-  const actId = currentActivity.value ? currentActivity.value.id : ''
-  return `${location.origin}/checkin?activityId=${actId}&openId=${openId}`
-}
-
-async function handleShowQrCode(row) {
-  qrEmployee.value = row
-  qrContent.value = buildQrContent(row)
   try {
-    qrDataUrl.value = await QRCode.toDataURL(qrContent.value, { width: 240, margin: 2 })
-    qrDialogVisible.value = true
+    // 时间转 ISO 带 T；activityType 写死 0（本页仅创建普通活动）；activityCode 留空由后端生成（前缀 ACT）
+    // auto=false（手动）时起止时间不传（undefined 不序列化），避免残留误选时间
+    await saveActivity({
+      activityName: f.activityName.trim(),
+      activityType: 0,
+      auto: f.auto,
+      beginTime: f.auto && f.beginTime ? f.beginTime.replace(' ', 'T') : undefined,
+      endTime: f.auto && f.endTime ? f.endTime.replace(' ', 'T') : undefined,
+      enable: f.enable
+    })
+    addDrawerVisible.value = false
+    await loadData()
+    ElMessage.success('保存成功')
   } catch (e) {
-    ElMessage.error('二维码生成失败')
+    ElMessage.error(e.message || '保存失败')
   }
+}
+
+// ==================== 配置人员抽屉（与问卷配置页同一套交互，全部走 /api/admin/unActivityPeople） ====================
+async function handleOpenMemberDrawer(row) {
+  memberActivity.value = row
+  memberDrawerVisible.value = true
+  poolKeyword.value = ''
+  poolSelection.value = []
+  try {
+    // 员工池只在首次打开时拉取，后续复用缓存；关联记录按活动编码查询（无记录返回 []）
+    const tasks = [getActivityMembers(row.activityCode)]
+    if (!poolLoaded.value) tasks.push(getPeople())
+    const [list, pool] = await Promise.all(tasks)
+    members.value = list || []
+    if (!poolLoaded.value) {
+      peoplePool.value = pool || []
+      poolLoaded.value = true
+    }
+  } catch (e) { /* 已统一弹错 */ }
+}
+
+async function handleAddMembers() {
+  const list = poolSelection.value
+  const activityCode = memberActivity.value.activityCode
+  let ok = 0
+  // 后端只有单条新增接口（activityCode+peopleCode 组合唯一），批量由前端逐条调；失败即中止（request 层已弹具体原因），已成功的保留
+  try {
+    for (const p of list) {
+      await addActivityMember(activityCode, p.peopleCode)
+      ok++
+    }
+    ElMessage.success(`已添加 ${ok} 人`)
+  } catch (e) {
+    if (ok > 0) ElMessage.warning(`前 ${ok} 人已添加成功，后续人员未加入`)
+  } finally {
+    poolTableRef.value && poolTableRef.value.clearSelection()
+    poolSelection.value = []
+    await refreshMembers()
+  }
+}
+
+async function handleRemoveMember(row) {
+  try {
+    // row.id 为关联记录 id（不是人员 id）
+    await removeActivityMember(row.id)
+    await refreshMembers()
+    ElMessage.success('已移除')
+  } catch (e) {
+    ElMessage.error(e.message || '移除失败')
+  }
+}
+
+async function refreshMembers() {
+  members.value = (await getActivityMembers(memberActivity.value.activityCode)) || []
 }
 </script>
 
 <style scoped>
 .main {
-  max-width: 80%;
+  max-width: 960px;
   margin: 16px auto;
   padding: 0 16px;
 }
@@ -171,36 +311,24 @@ async function handleShowQrCode(row) {
   align-items: center;
   justify-content: space-between;
 }
-.activity-select { width: 240px; }
 .mt10 { margin-top: 10px; }
+.mt16 { margin-top: 16px; }
 .muted { color: #909399; font-size: 12px; }
-
-/* ===== 签到二维码弹窗 ===== */
-.qr-box { text-align: center; }
-.qr-img {
-  display: block;
-  width: 240px;
-  height: 240px;
-  margin: 0 auto 12px;
-}
-.qr-meta {
-  margin-bottom: 6px;
-  font-size: 14px;
-  font-weight: 600;
-  color: #303133;
-}
-.qr-content {
-  margin-bottom: 8px;
-  word-break: break-all;
-  font-size: 12px;
+.drawer-stat {
+  margin-bottom: 14px;
+  padding: 10px 14px;
+  background: #f5f7fa;
+  border-radius: 6px;
+  font-size: 13px;
   color: #606266;
 }
-</style>
-
-<style>
-/* 签到二维码弹窗遮罩：80% 黑色遮罩 + 背景模糊（modal-class 挂在 overlay 上，需全局样式） */
-.sign-qr-mask {
-  background: rgba(0, 0, 0, 0.8);
-  backdrop-filter: blur(8px);
+.w-full { width: 100%; }
+.pool-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 14px;
+  color: #303133;
 }
+.pool-kw { width: 200px; }
 </style>

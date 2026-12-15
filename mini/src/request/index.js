@@ -1,6 +1,7 @@
 /**
  * 请求封装（基于 uni.request）
  * 约定后端返回结构：{ code: number, message: string, data: any }，code === 0 为成功
+ * 兼容说明：人员/活动等管理端接口错误字段名为 msg（见 NEED_API.md 全局约定），失败提示按 message || msg 兜底
  */
 import { getToken } from '@/utils/auth'
 
@@ -65,7 +66,7 @@ export function request(options) {
           if (body.code === 0) {
             resolve(body.data)
           } else {
-            if (!silent) showToast(body.message || '请求失败')
+            if (!silent) showToast(body.message || body.msg || '请求失败')
             reject(body)
           }
         } else if (statusCode === 401) {

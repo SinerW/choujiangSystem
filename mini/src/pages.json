@@ -1,6 +1,14 @@
 {
   "pages": [
     {
+      // 数组第一项 = 小程序默认启动页（调整默认页时挪这里即可）
+      "path": "pages/checkin/index",
+      "style": {
+        "navigationBarTitleText": "活动签到",
+        "enablePullDownRefresh": false
+      }
+    },
+    {
       "path": "pages/index/index",
       "style": {
         "navigationBarTitleText": "首页",

@@ -205,6 +205,11 @@ export function getActivityMembers(activityCode, sign) {
   )
 }
 
+/** 生成签到二维码 token（✅ 后端已就绪；一人一码，重复生成旧码作废；有效期 3 分钟内存态；后端不产图，前端拿 token 自行渲染，扫码方凭 token 调 /sign/byToken 核销） */
+export function createSignQrToken(activityCode, peopleCode) {
+  return request.post('/admin/unActivityPeople/sign/qrcode', { activityCode, peopleCode })
+}
+
 /** 添加单个活动人员；批量由调用方逐条循环调用（后端无批量接口，重复关联会失败） */
 export function addActivityMember(activityCode, peopleCode) {
   return request.post('/admin/unActivityPeople', { activityCode, peopleCode })

@@ -9,6 +9,9 @@ export default {
   login: (data) => http.post('api/login', data, { loading: true, loadingText: '登录中' }),
   // 示例：获取用户信息
   getUserInfo: () => http.get('api/user/info', {}, { silent: true }),
+  // 扫码核销签到（NEED_API.md 44 号：token 一次性、核销即焚；后端校验无效/过期/已核销并返回 msg）
+  signByToken: (token) =>
+    http.post('api/admin/unActivityPeople/sign/byToken', { token }, { loading: true, loadingText: '签到中' }),
   // 示例：上传文件
   uploadFile: (filePath) => {
     return new Promise((resolve, reject) => {
