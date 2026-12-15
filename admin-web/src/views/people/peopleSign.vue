@@ -4,7 +4,7 @@
       <el-card shadow="never">
         <template #header>
           <div class="card-head">
-            <span>人员签到（选择活动后查看该活动人员的签到情况，点「签到二维码」出示给员工扫码）</span>
+            <span>人员签到（仅展示「普通活动」类型；选择活动后查看该活动人员的签到情况，点「签到二维码」出示给员工扫码）</span>
             <el-select
               v-model="activityId"
               placeholder="选择活动"
@@ -114,7 +114,8 @@ async function loadData() {
   // 活动列表与员工池并行加载；员工池供关联记录拼接姓名/部门/openId
   try {
     const [list, pool] = await Promise.all([getActivities(), getPeople()])
-    activities.value = list || []
+    // 本页只服务普通活动（activityType === 0）；问卷活动在问卷管理页维护，不走此签到流程
+    activities.value = (list || []).filter((a) => a.activityType === 0)
     peoplePool.value = pool || []
   } catch (e) { /* 已统一弹错 */ }
 }

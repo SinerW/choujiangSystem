@@ -29,7 +29,7 @@
  * | POST   | /api/admin/people/openid/{openid}      | 按 openId 查询（登录态换人员信息）          |
  * | POST   | /api/admin/people/{id}/update          | 更新人员（部分更新，只覆盖传入字段）        |
  * | POST   | /api/admin/people/{id}/delete          | 删除人员                                    |
- * | POST   | /api/admin/activity                    | 新增活动 { activityName, beginTime?, endTime?, enable? }，编码留空后端生成（前缀 ACT）（后端已就绪） |
+ * | POST   | /api/admin/activity                    | 新增活动 { activityName, activityType?, auto?, beginTime?, endTime?, enable? }，auto=true 自动（关联起止时间）/false 手动（不填时间），编码留空后端生成（前缀 ACT）（后端已就绪） |
  * | POST   | /api/admin/activity/list               | 活动列表 ?enable=true/false（可省略查全部，按 id 倒序） |
  * | POST   | /api/admin/activity/{id}               | 活动详情                                    |
  * | POST   | /api/admin/activity/code/{code}        | 按活动编码查询                              |
@@ -38,7 +38,7 @@
  * | POST   | /api/admin/unActivityPeople            | 新增活动人员关联 { activityCode, peopleCode, unCode? }，同组合重复报错（后端已就绪） |
  * | POST   | /api/admin/unActivityPeople/activity/{code} | 按活动编码查人员关联记录（空返回 []，不算错误） |
  * | POST   | /api/admin/unActivityPeople/{id}/delete| 删除关联（按关联记录 id，非人员 id）        |
- * | POST   | /api/admin/unActivityProblem                    | 新增题目 { activityCode, problemName, problemSignCode, problemNum?, problemNo?, isRadio?, enable? }，编码留空后端生成（UNPR 前缀；标识码不传生成 UNS 前缀）（后端已就绪） |
+ * | POST   | /api/admin/unActivityProblem                    | 新增题目 { activityCode, problemName, problemSignCode, problemNum, problemNo?, enable? }，编码留空后端生成（UNPR 前缀；标识码不传生成 UNS 前缀）（后端已就绪） |
  * | POST   | /api/admin/unActivityProblem/list               | 题目列表 ?enable=true/false（可省略查全部，按 id 倒序） |
  * | POST   | /api/admin/unActivityProblem/activity/{code}    | 按活动编码查题目列表（按 problemNo 升序，空返回 []） |
  * | POST   | /api/admin/unActivityProblem/code/{code}        | 按问题编码查询                               |
@@ -218,8 +218,8 @@ export function removeActivityMember(recordId) {
 // ==================== 问卷题目（✅ 已接真实后端，无 mock；契约见 choujiangDemo/docs/UnActivityProblemApi.md） ====================
 // 后端约定：基础路径 /api/admin/unActivityProblem，全部 POST（PUT/DELETE 不经网关），列表 enable 走 URL query，鉴权暂不校验
 // 字段：problemCode（新增不传由后端生成，前缀 UNPR）/ problemSignCode（问题标识码，统计用，同码允许多条不查重，不传由后端生成前缀 UNS；页面新建/编辑必填由用户填写）
-//       / problemName / problemNum（选项配置长文本，语义以业务为准）
-//       / problemNo（问题顺序，可空，按活动查题按它升序）/ isRadio / enable（均为 JSON 布尔值非 0/1；时间 addTime/updateTime 后端维护前端只读）
+//       / problemName / problemNum（答案数量，数字 ≥1）
+//       / problemNo（问题顺序，可空，按活动查题按它升序）/ enable（JSON 布尔值非 0/1；时间 addTime/updateTime 后端维护前端只读；isRadio 字段已废弃，数据库已删除）
 
 /** 按活动编码查题目列表（按 problemNo 升序；无题目返回 []，不算错误） */
 export function getActivityProblems(activityCode) {
@@ -231,7 +231,7 @@ export function getProblems(enable) {
   return request.post('/admin/unActivityProblem/list', null, enable != null ? { params: { enable } } : undefined)
 }
 
-/** 新增/编辑题目（problemName/problemSignCode 必填、activityCode 新增必传；isRadio 多选需显式传 false，不传默认单选；编辑按 id 定位，problemCode 随 body 回传参与查重） */
+/** 新增/编辑题目（problemName/problemSignCode/problemNum 必填、activityCode 新增必传；编辑按 id 定位，problemCode 随 body 回传参与查重） */
 export function saveProblem(data) {
   if (data.id) {
     const { id, ...rest } = data
