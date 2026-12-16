@@ -11,8 +11,24 @@ const openid = ref('') // 当前用户 openid（获取失败为空串，页面�
 const questions = ref([]) // 题目列表（38 号，按 problemNo 升序）
 const memberRecords = ref([]) // 活动人员关联记录（27 号，只含 peopleCode 等字段）
 const currentPerson = ref(null) // 18 号按 openid 查到的答题人（未注册 openid 时为 null）
+const peoplePool = ref([]) // 15 号全量人员池（27 号关联记录只含 peopleCode，姓名靠池拼接）
+const answers = ref({}) // 答卷选择：questionId -> 名次数组（元素为 peopleCode，空位为 ''；同题内互斥）
+const submitting = ref(false)
+const submitted = ref(false) // 整卷提交成功（按钮置灰防重复提交）
+const submitError = ref('')
 const loading = ref(true)
 const error = ref('')
+
+/** 人员池 peopleCode → 人员对象 */
+const peopleMap = computed(() => new Map(peoplePool.value.map((p) => [p.peopleCode, p])))
+
+/** 本活动可选人员（27 号关联记录 + 人员池拼接姓名；人员已删除时兜底显示员工编码） */
+const memberOptions = computed(() =>
+  memberRecords.value.map((rec) => {
+    const p = peopleMap.value.get(rec.peopleCode)
+    return { peopleCode: rec.peopleCode, name: (p && p.peopleName) || rec.peopleCode }
+  })
+)
 
 /** 答题人是否在本活动名单中（peopleCode 命中 27 号关联记录；未匹配到身份时为 false） */
 const inList = computed(() => {
@@ -65,21 +81,128 @@ async function loadData() {
   try {
     // 第一步：静默获取 openid（命中本地缓存零请求；失败返回空串不阻塞题目加载，答题人身份降级为未匹配）
     openid.value = await fetchOpenid()
-    // 第二步：按活动编码并行拉题目（38 号）与人员关联记录（27 号）；openid 有值时用 18 号定位答题人
+    // 第二步：按活动编码并行拉题目（38 号）、人员关联记录（27 号）与全量人员池（15 号，拼姓名）；openid 有值时用 18 号定位答题人
     // 18 号查不到（openid 未在人员池注册）属预期情况，降级为 null 走「未匹配」提示，不算页面错误
     const tasks = [
       api.getProblemsByActivity(activityCode.value),
       api.getActivityMembers(activityCode.value),
+      api.getPeopleList(),
       openid.value ? api.getPeopleByOpenid(openid.value).catch(() => null) : Promise.resolve(null)
     ]
-    const [problems, records, person] = await Promise.all(tasks)
+    const [problems, records, pool, person] = await Promise.all(tasks)
     questions.value = problems || []
     memberRecords.value = records || []
+    peoplePool.value = pool || []
     currentPerson.value = person || null
+    initAnswers()
   } catch (e) {
     error.value = (e && (e.msg || e.message)) || '问卷信息加载失败，请退出后重新扫码进入'
   } finally {
     loading.value = false
+  }
+}
+
+// ==================== 答题交互：名次下拉选择（同题内互斥） ====================
+
+/** 初始化答卷结构：每题按 problemNum 建名次数组，空位为 '' */
+function initAnswers() {
+  const map = {}
+  questions.value.forEach((q) => {
+    map[q.id] = new Array(q.problemNum || 0).fill('')
+  })
+  answers.value = map
+}
+
+/** 当前名次已选的人员编码（空位返回 ''） */
+function answerCode(q, idx) {
+  return (answers.value[q.id] || [])[idx] || ''
+}
+
+/** 第 idx 个名次的可选项：剔除其他名次已选人员（同题互斥），保留本名次已选项以便回显 */
+function optionsFor(q, idx) {
+  const selected = answers.value[q.id] || []
+  return memberOptions.value.filter((o) => {
+    const i = selected.indexOf(o.peopleCode)
+    return i === -1 || i === idx
+  })
+}
+
+/** 名次已选人员的显示名（人员已删除时兜底员工编码） */
+function answerLabel(q, idx) {
+  const code = answerCode(q, idx)
+  if (!code) return ''
+  const o = memberOptions.value.find((m) => m.peopleCode === code)
+  return o ? o.name : code
+}
+
+/** picker 当前选中项在可选项里的下标（picker :value 需要） */
+function pickerIndex(q, idx) {
+  const code = answerCode(q, idx)
+  if (!code) return 0
+  const i = optionsFor(q, idx).findIndex((o) => o.peopleCode === code)
+  return i === -1 ? 0 : i
+}
+
+/** 下拉选择：按可选项数组把下标换算成人员编码，写入本名次（选人后自动从其他名次的选项里消失） */
+function handlePick(q, idx, e) {
+  const picked = optionsFor(q, idx)[Number(e.detail && e.detail.value)]
+  if (!picked) return
+  const list = answers.value[q.id] || (answers.value[q.id] = [])
+  list.splice(idx, 1, picked.peopleCode)
+}
+
+// ==================== 提交答卷（45 号：存 un_problem_people 表，每题一行） ====================
+
+/** 提交前校验：答题人须在活动名单内；每题所有可填名次（可选人员已用完的名次除外）都要选完 */
+function validateAnswers() {
+  if (!currentPerson.value || !currentPerson.value.peopleCode || !inList.value) {
+    return '未识别到答题人身份或不在本活动名单中，无法提交'
+  }
+  for (const q of questions.value) {
+    const slots = q.problemNum || 0
+    for (let idx = 0; idx < slots; idx++) {
+      if (!answerCode(q, idx) && optionsFor(q, idx).length) {
+        return `第 ${q.problemNo || idx + 1} 题「${q.problemName}」还有名次未选择`
+      }
+    }
+  }
+  return ''
+}
+
+/**
+ * 提交答卷：每题一行调 45 号接口，ProblemAnswer 为该题全部名次答案（peopleCode）按「||」拼接（顺序即名次）
+ * 多题逐条顺序提交；中途失败即中止（request 层已弹具体原因），已成功的行保留——后端幂等策略确认后再补防重
+ */
+async function handleSubmit() {
+  if (submitting.value || submitted.value) return
+  const invalid = validateAnswers()
+  if (invalid) {
+    submitError.value = invalid
+    return
+  }
+  submitError.value = ''
+  submitting.value = true
+  const answerPeople = currentPerson.value.peopleCode
+  let ok = 0 // 已成功提交的题数（多题逐条提交，中途失败即中止）
+  try {
+    for (const q of questions.value) {
+      const problemAnswer = (answers.value[q.id] || []).filter(Boolean).join('||')
+      await api.submitAnswer({
+        ProblemCode: q.problemCode,
+        AnswerPeople: answerPeople,
+        ProblemAnswer: problemAnswer
+      })
+      ok++
+    }
+    submitted.value = true
+    uni.showToast({ title: '提交成功', icon: 'success' })
+  } catch (e) {
+    submitError.value =
+      (ok > 0 ? `前 ${ok} 题已提交成功，后续题目未提交，请重试` : '') ||
+      (e && (e.msg || e.message)) ||
+      '提交失败，请稍后重试'
+  } finally {
+    submitting.value = false
   }
 }
 </script>
@@ -105,10 +228,38 @@ async function loadData() {
       <view v-else class="problem__list">
         <view v-for="q in questions" :key="q.id" class="problem__item">
           <view class="problem__title">{{ q.problemNo }}. {{ q.problemName }}</view>
-          <!-- problemNum = 答案数量：答题端按它渲染选项；选项文案与提交契约（答卷接口）定稿后在此补充答题交互 -->
+          <!-- problemNum = 答案数量：每个名次一个人员下拉（picker）；同题内互斥——已选人员从其他名次的选项里剔除，本名次保留以便回显 -->
           <view class="problem__opts">
-            <view v-for="n in q.problemNum || 0" :key="n" class="problem__opt">选项 {{ n }}</view>
+            <template v-for="(n, idx) in q.problemNum || 0" :key="q.id + '-' + idx">
+              <picker
+                v-if="optionsFor(q, idx).length"
+                mode="selector"
+                :range="optionsFor(q, idx).map((o) => o.name)"
+                :value="pickerIndex(q, idx)"
+                @change="(e) => handlePick(q, idx, e)"
+              >
+                <view class="problem__opt" :class="answerCode(q, idx) ? 'problem__opt--filled' : 'problem__opt--placeholder'">
+                  {{ answerCode(q, idx) ? `排名第 ${n} 位：${answerLabel(q, idx)}` : `请选择排名第 ${n} 位的人员` }}
+                </view>
+              </picker>
+              <!-- 名次数超过活动人数时，剩余名次无可选人员，渲染禁用态占位 -->
+              <view v-else class="problem__opt problem__opt--disabled">排名第 {{ n }} 位（可选人员已用完）</view>
+            </template>
           </view>
+        </view>
+
+        <!-- 提交答卷：每题一行存 un_problem_people（ProblemCode / AnswerPeople / ProblemAnswer）；全部可填名次选完才可提交 -->
+        <view class="problem__footer">
+          <button
+            class="problem__submit"
+            :loading="submitting"
+            :disabled="submitting || submitted || !inList"
+            @click="handleSubmit"
+          >
+            {{ submitted ? '已提交' : '提交答卷' }}
+          </button>
+          <text v-if="submitError" class="problem__submit-error">{{ submitError }}</text>
+          <text v-else-if="submitted" class="problem__submit-ok">答卷已提交，感谢参与</text>
         </view>
       </view>
     </view>
@@ -191,6 +342,60 @@ async function loadData() {
     border-radius: 8rpx;
     font-size: 26rpx;
     color: #606266;
+
+    &--placeholder {
+      color: #c0c4cc;
+    }
+
+    &--filled {
+      color: #303133;
+      border-color: #3392ff;
+      background-color: rgba(51, 146, 255, 0.06);
+    }
+
+    &--disabled {
+      color: #c0c4cc;
+      background-color: #fafafa;
+    }
+  }
+
+  &__footer {
+    margin-top: 40rpx;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 16rpx;
+  }
+
+  &__submit {
+    width: 100%;
+    height: 88rpx;
+    line-height: 88rpx;
+    font-size: 32rpx;
+    font-weight: 600;
+    color: #ffffff;
+    background-color: #3392ff;
+    border-radius: 44rpx;
+
+    &[disabled] {
+      color: rgba(255, 255, 255, 0.6);
+      background-color: rgba(51, 146, 255, 0.4);
+    }
+
+    &::after {
+      border: none;
+    }
+  }
+
+  &__submit-error {
+    font-size: 24rpx;
+    color: #f56c6c;
+    text-align: center;
+  }
+
+  &__submit-ok {
+    font-size: 24rpx;
+    color: #67c23a;
   }
 }
 </style>

@@ -24,6 +24,10 @@ export default {
   // 18 号：按 openId 查询人员（NEED_API.md 18 号，用途即「登录态换人员信息」）；比 15 号全量人员池轻，且不暴露他人 openId
   getPeopleByOpenid: (openid) =>
     http.post(`api/admin/people/openid/${openid}`, {}, { silent: true }),
+  // 15 号：人员列表（NEED_API.md 15 号；type 走 URL query 可省略查全部；问卷答题页拼活动人员选项姓名用）
+  getPeopleList: () => http.post('api/admin/people/list', {}, { silent: true }),
+  // 45 号：提交问卷答卷（NEED_API.md 45 号；存 un_problem_people 表，每题一行：ProblemCode=问题编码 / AnswerPeople=答题人员工编码 / ProblemAnswer=名次答案按 || 拼接的字符串）
+  submitAnswer: (data) => http.post('api/admin/unProblemPeople', data, { loading: true, loadingText: '提交中' }),
   // 示例：上传文件
   uploadFile: (filePath) => {
     return new Promise((resolve, reject) => {

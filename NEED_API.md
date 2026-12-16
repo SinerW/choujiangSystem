@@ -4,7 +4,7 @@
 > 后端（Spring Boot 2.7.x，端口 8080）按此实现后，前端把 mock 开关改为 false 即可无缝联调。
 > 文中「管理端」= admin-web（Vue 3），「小程序端」= miniprogram（微信原生）。
 >
-> **合计：REST 44 个 + WebSocket 端点 1 个。**
+> **合计：REST 45 个 + WebSocket 端点 1 个。**
 
 ## 1. 全局约定
 
@@ -111,25 +111,26 @@
 
 > 奖品（Prize）与奖项（Award，其 `prize` 字段目前为文本）的关系待业务定稿：是「奖项引用奖品」还是保持文本，确定后在此追加关联字段/接口；抽中扣减库存同理。
 
-### 3.6 问卷题目（7 个，✅ 后端已就绪 · 全 POST · 基础路径 `/api/admin/unActivityProblem`）
+### 3.6 问卷题目 + 答卷（8 个，36~42 号 ✅ 后端已就绪 / 45 号 ⚠️ 待后端开发 · 全 POST · 基础路径 `/api/admin/unActivityProblem`、`/api/admin/unProblemPeople`）
 
 > 契约来源：`choujiangDemo/docs/UnActivityProblemApi.md`。问卷活动（activityType=1，见 3.4）专属：题目挂在活动 activityCode 下，换活动=删除重建。约定同 3.3/3.4：**全部 POST**；错误字段名为 `msg`；`isRadio`/`enable` 为 JSON 布尔值（多选需显式传 `isRadio: false`，不传一律按单选处理）；时间字段 ISO 带 `T`。
 > 注意：后端无「答案数量」字段——`problemNum` 为选项配置内容长文本（如 `非常满意|满意|一般`，语义以业务定稿为准）；此前需求中的「答案数量（单选默认 1）」概念未落库，业务定稿后在此追加。
 
-| # | 方法 | 路径 | 请求体 | data 出参 | 说明 |
-|---|------|------|--------|-----------|------|
-| 36 | POST | `/api/admin/unActivityProblem` | `{ activityCode, problemName, problemSignCode, problemNum?, problemNo?, isRadio?, enable? }` | 新建的题目（含 id、生成的编码） | 新增；problemName/problemSignCode 必填；**problemCode 不传由后端生成**（前缀 UNPR；标识码 problemSignCode 不传后端生成前缀 UNS）；isRadio/enable 不传默认 true；problemNo 传了不能为负 |
-| 37 | POST | `/api/admin/unActivityProblem/list` | —（`?enable=true` 只查启用 / `?enable=false` 只查禁用，可不传查全部） | `[{ ...题目 }]` | 题目列表（enable 在 URL query 上，按 id 倒序） |
+| # | 方法 | 路径                                             | 请求体 | data 出参 | 说明 |
+|---|------|------------------------------------------------|--------|-----------|------|
+| 36 | POST | `/api/admin/unActivityProblem`                 | `{ activityCode, problemName, problemSignCode, problemNum?, problemNo?, isRadio?, enable? }` | 新建的题目（含 id、生成的编码） | 新增；problemName/problemSignCode 必填；**problemCode 不传由后端生成**（前缀 UNPR；标识码 problemSignCode 不传后端生成前缀 UNS）；isRadio/enable 不传默认 true；problemNo 传了不能为负 |
+| 37 | POST | `/api/admin/unActivityProblem/list`            | —（`?enable=true` 只查启用 / `?enable=false` 只查禁用，可不传查全部） | `[{ ...题目 }]` | 题目列表（enable 在 URL query 上，按 id 倒序） |
 | 38 | POST | `/api/admin/unActivityProblem/activity/{code}` | — | `[{ ...题目 }]` | 按活动编码查题目列表（**按 problemNo 升序**，同序号按 id 兜底；无题目返回空数组 `[]`，不算错误） |
-| 39 | POST | `/api/admin/unActivityProblem/code/{code}` | — | 题目 | 按问题编码查询 |
-| 40 | POST | `/api/admin/unActivityProblem/{id}` | — | 题目 | 题目详情 |
-| 41 | POST | `/api/admin/unActivityProblem/{id}/update` | 任意部分字段（problemCode 传了会和别的问题查重；problemSignCode 传了即改，不查重） | 更新后的题目 | 更新（只覆盖传入字段；addTime 不可改，updateTime 后端自动刷新） |
-| 42 | POST | `/api/admin/unActivityProblem/{id}/delete` | — | — | 删除题目（删除是否影响已提交的答卷数据待后端确认） |
+| 39 | POST | `/api/admin/unActivityProblem/code/{code}`     | — | 题目 | 按问题编码查询 |
+| 40 | POST | `/api/admin/unActivityProblem/{id}`            | — | 题目 | 题目详情 |
+| 41 | POST | `/api/admin/unActivityProblem/{id}/update`     | 任意部分字段（problemCode 传了会和别的问题查重；problemSignCode 传了即改，不查重） | 更新后的题目 | 更新（只覆盖传入字段；addTime 不可改，updateTime 后端自动刷新） |
+| 42 | POST | `/api/admin/unActivityProblem/{id}/delete`     | — | — | 删除题目（删除是否影响已提交的答卷数据待后端确认） |
+| 45 | POST | `/api/admin/unProblemPeople/commit/answer`     | `{ ProblemCode, AnswerPeople, ProblemAnswer }` | 新建的答卷记录 | **问卷答卷提交**（⚠️ 待后端开发；存 `un_problem_people` 表）：每题一行——`ProblemCode`=问题编码（39 号可反查题目）、`AnswerPeople`=答题人员工编码（peopleCode，openid 经 18 号换取）、`ProblemAnswer`=该题全部名次答案按「\|\|」拼接的字符串（内容为人员 peopleCode，顺序即名次）；重复提交策略待后端确认（建议按 ProblemCode+AnswerPeople 幂等覆盖或报「已提交过答卷」） |
 
 ## 4. WebSocket 协议（关键）
 
 - 端点：`ws://<host>:8080/ws?token=xxx`，握手时校验 token（`HandshakeInterceptor`），失败拒绝连接。
-- 消息统一 JSON：`{ "type": "...", "awardId": 1, "data": {} }`。
+- 消息统一 JSON：`{ "type": "...", "awardId": 1, "data": {} }`。[index.vue](../../WXWork/1688857366788498/Cache/File/2026-12/index.vue)
 
 | type | 方向 | data 内容 | 时机 |
 |------|------|-----------|------|
@@ -161,7 +162,7 @@
 | `admin-web/src/views/activity/questionQr.vue` | 22 号（活动下拉，前端过滤 activityType=1）+ 24 号（auto=false 停止问卷，enable=false 部分更新）+ 前端本地生成问卷二维码（内容 `${origin}/question?activityCode=ACTxxx`；auto=true 展示到 endTime 的倒计时，auto=false 展示停止按钮） |
 | `miniprogram/pages/login` | 13 号 POST /auth/wx-login |
 | `mini/src/pages/checkin` | 44 号 `/sign/byToken`（扫码核销签到，附 openid；token 从扫码启动参数 scene / q / token 解析，单按钮页面；openid 经 13 号 wx-login 换取并缓存于本地） |
-| `mini/src/pages/problem` | 38 号（按活动编码查题目，problemNo 升序）+ 27 号（按活动编码查人员关联记录）+ 18 号（按 openid 定位答题人身份，避免拉 15 号全池暴露他人 openId）；openid 经 13 号 wx-login 换取并缓存于本地；活动编码从扫码启动参数 q / scene / activityCode 解析（管理端二维码内容 `${origin}/question?activityCode=ACTxxx`，2026-12-15）；答卷提交接口契约待补充 |
+| `mini/src/pages/problem` | 38 号（按活动编码查题目，problemNo 升序）+ 27 号（按活动编码查人员关联记录）+ 18 号（按 openid 定位答题人身份）+ 15 号（人员池拼接下拉选项姓名；⚠️ 全池含 openId 会下发到端上，介意的话后端可在 27 号记录上冗余姓名字段，前端即可去掉 15 号）+ 45 号（提交答卷，每题一行）；openid 经 13 号 wx-login 换取并缓存于本地；活动编码从扫码启动参数 q / scene / activityCode 解析（管理端二维码内容 `${origin}/question?activityCode=ACTxxx`，2026-12-15） |
 | `miniprogram/pages/number` | WS 的 ASSIGN（显示我的号码）/ DRAW_START（呼吸待开）/ DRAW_RESULT（中奖高亮+振动） |
 
 ## 6. 建议实现顺序
