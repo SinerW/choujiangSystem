@@ -14,6 +14,14 @@
         "navigationBarTitleText": "首页",
         "enablePullDownRefresh": false
       }
+    },
+    {
+      // 问卷填写页：管理端问卷二维码（URL 携带 activityCode）经「扫普通链接二维码打开小程序」规则拉起
+      "path": "pages/problem/index",
+      "style": {
+        "navigationBarTitleText": "问卷填写",
+        "enablePullDownRefresh": false
+      }
     }
   ],
   "subPackages": [

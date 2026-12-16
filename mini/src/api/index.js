@@ -9,9 +9,21 @@ export default {
   login: (data) => http.post('api/login', data, { loading: true, loadingText: '登录中' }),
   // 示例：获取用户信息
   getUserInfo: () => http.get('api/user/info', {}, { silent: true }),
-  // 扫码核销签到（NEED_API.md 44 号：token 一次性、核销即焚；后端校验无效/过期/已核销并返回 msg）
-  signByToken: (token) =>
-    http.post('api/admin/unActivityPeople/sign/byToken', { token }, { loading: true, loadingText: '签到中' }),
+  // 13 号：wx.login 的 code 换登录信息（NEED_API.md 13 号；返回体 { token, userId, nickname, openid }，openid 由后端 code2Session 换取；silent：作为签到前置步骤，失败不打扰用户）
+  wxLogin: (code) =>
+    http.post('api/auth/wx-login', { code }, { silent: true }),
+  // 扫码核销签到（NEED_API.md 44 号：token 一次性、核销即焚；后端校验无效/过期/已核销并返回 msg；openid 供后端绑定人员身份，获取失败传空串由后端裁决）
+  signByToken: (token, openid = '') =>
+    http.post('api/admin/unActivityPeople/sign/byToken', { token, openid }, { loading: true, loadingText: '签到中' }),
+  // 38 号：按活动编码查题目列表（NEED_API.md 38 号；按 problemNo 升序，无题目返回 []；silent：页面级加载失败由页面自己渲染错误态，不重复弹 toast）
+  getProblemsByActivity: (activityCode) =>
+    http.post(`api/admin/unActivityProblem/activity/${activityCode}`, {}, { silent: true }),
+  // 27 号：按活动编码查人员关联记录（NEED_API.md 27 号；无记录返回 []；记录只含 peopleCode，姓名/openId 不在记录上）
+  getActivityMembers: (activityCode) =>
+    http.post(`api/admin/unActivityPeople/activity/${activityCode}`, {}, { silent: true }),
+  // 18 号：按 openId 查询人员（NEED_API.md 18 号，用途即「登录态换人员信息」）；比 15 号全量人员池轻，且不暴露他人 openId
+  getPeopleByOpenid: (openid) =>
+    http.post(`api/admin/people/openid/${openid}`, {}, { silent: true }),
   // 示例：上传文件
   uploadFile: (filePath) => {
     return new Promise((resolve, reject) => {

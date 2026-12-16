@@ -39,8 +39,8 @@ const modules = [
   { path: '/people/sign/qr', icon: '✅', name: '人员签到', desc: '活动人员签到', blank: true },
   { path: '/lottery/double-ball', icon: '🎛️', name: '年会抽奖', desc: '奖品抽奖活动', blank: true },
   // { path: '/activity', icon: '📅', name: '活动管理', desc: '活动创建、生效时间与人员配置' },
-  // 业务占位，后续在此扩展：问卷配置（页面与路由未定，先占位不可点击）
-  { path: '', icon: '📝', name: '问卷调查', desc: '问卷填写调查', disabled: true }
+  // 问卷二维码独立页：选问卷活动（activityType=1）出码供微信扫码答题；auto=true 倒计时到结束时间，auto=false 手动停止
+  { path: '/activity/question/qr', icon: '📝', name: '问卷调查', desc: '问卷活动二维码与停止控制', blank: true }
 ]
 
 // 卡片点击：blank 标记的模块用 window.open 在浏览器新标签页打开，其余站内跳转

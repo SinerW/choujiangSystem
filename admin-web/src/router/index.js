@@ -63,6 +63,13 @@ const routes = [
     name: 'QuestionIndex',
     component: () => import('../views/activity/questionIndex.vue'),
     meta: { requiresAuth: true, title: '问卷配置' }
+  },
+  {
+    // 问卷二维码独立页：仅从首页卡片以浏览器新标签页打开，不在左侧菜单；bare 跳过布局（无侧边栏/头部）
+    path: '/activity/question/qr',
+    name: 'QuestionQr',
+    component: () => import('../views/activity/questionQr.vue'),
+    meta: { requiresAuth: true, title: '问卷二维码', bare: true }
   }
   // 业务占位，后续在此扩展：如「历史开奖记录」等页面
 ]

@@ -2,6 +2,7 @@ import { getStorageSync, setStorageSync, removeStorageSync } from './storage'
 
 const TOKEN_KEY = 'token'
 const USER_INFO_KEY = 'userInfo'
+const OPENID_KEY = 'openid'
 
 export function getToken() {
   return getStorageSync(TOKEN_KEY, '')
@@ -25,6 +26,18 @@ export function setUserInfo(userInfo) {
 
 export function removeUserInfo() {
   removeStorageSync(USER_INFO_KEY)
+}
+
+export function getOpenid() {
+  return getStorageSync(OPENID_KEY, '')
+}
+
+export function setOpenid(openid) {
+  setStorageSync(OPENID_KEY, openid)
+}
+
+export function removeOpenid() {
+  removeStorageSync(OPENID_KEY)
 }
 
 export function isLoggedIn() {
@@ -53,6 +66,9 @@ export default {
   getUserInfo,
   setUserInfo,
   removeUserInfo,
+  getOpenid,
+  setOpenid,
+  removeOpenid,
   isLoggedIn,
   checkLogin,
 }

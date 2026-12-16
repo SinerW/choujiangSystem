@@ -50,7 +50,7 @@
 
 | # | 方法 | 路径 | 请求体 | data 出参 | 说明 |
 |---|------|------|--------|-----------|------|
-| 13 | POST | `/api/auth/wx-login` | `{ code }` | `{ token, userId, nickname }` | wx.login 的 code 换 token；**模拟登录即可**（开发期不对 code 做 wx.qq.com 校验也能跑通） |
+| 13 | POST | `/api/auth/wx-login` | `{ code }` | `{ token, userId, nickname, openid }` | wx.login 的 code 换 token + openid；token 可模拟签发，**openid 需真实调微信 code2Session 换取**（2026-12-15 契约扩展：44 号扫码签到依赖 openid 绑定人员身份；换取失败/返回缺 openid 时小程序端降级传空串） |
 
 投票页（pages/vote）目前为业务占位骨架，暂不需要接口；业务定稿后在此文档追加。
 
@@ -90,9 +90,11 @@
 | 28 | POST | `/api/admin/unActivityPeople/{id}/sign` | — | 签到后的关联记录 | 签到（sign 置 true，**重复签到报错**）——管理端暂未消费，员工扫码签到由小程序端发起 |
 | 29 | POST | `/api/admin/unActivityPeople/{id}/delete` | — | — | 移除活动人员（**按关联记录 id，非人员 id**；换绑活动/人员不支持 update，走删除重加） |
 | 43 | POST | `/api/admin/unActivityPeople/sign/qrcode` | `{ activityCode, peopleCode }` | `{ token, expireSeconds }` | **签发扫码签到 token**（✅ 后端已就绪，契约见 UnActivityPeopleApi.md 第 9 节）：一人一码（重复签发旧码作废）、有效期 3 分钟（内存态，服务重启即失效）；**后端不产二维码图片**，前端拿 token 自行渲染；人员不在活动中报「该人员不在活动中： 活动编码 / 员工编码」 |
-| 44 | POST | `/api/admin/unActivityPeople/sign/byToken` | `{ token }` | 签到后的关联记录 | **扫码核销签到**（✅ 后端已就绪，契约见 UnActivityPeopleApi.md 第 10 节）：sign 置 true，token 一次性、核销即焚（防截图重放）；无效/过期统一报「签到码无效或已过期，请重新生成」，已签到报「该人员已签到： 员工编码」；效果同 28 号（按关联记录 id 签到），本接口供小程序端扫码场景使用 |
+| 44 | POST | `/api/admin/unActivityPeople/sign/byToken` | `{ token, openid }` | 签到后的关联记录 | **扫码核销签到**（✅ 后端已就绪，契约见 UnActivityPeopleApi.md 第 10 节；**2026-12-15 契约变更：请求体新增 openid**，供后端按 peopleOpenId 绑定/核对人员身份，openid 获取失败时为空串，是否强校验由后端定）：sign 置 true，token 一次性、核销即焚（防截图重放）；无效/过期统一报「签到码无效或已过期，请重新生成」，已签到报「该人员已签到： 员工编码」；效果同 28 号（按关联记录 id 签到），本接口供小程序端扫码场景使用 |
 
 > 人员签到二维码（`admin-web/src/views/people/peopleSignQr.vue`）：调 43 号签发 token 后用前端 qrcode 库渲染（内容为签到链接 `https://域名/checkin?token=xxx`，带 mm:ss 失效倒计时与「重新生成」按钮，过期后重新签发即可）；员工微信扫码经「扫普通链接二维码打开小程序」规则拉起 `mini/src/pages/checkin`，点「签到」调 44 号核销（配置步骤见 `mini/README.md`；`peopleSign.vue` 弹窗二维码仍为旧占位格式，后续统一时再同步）。
+>
+> 问卷活动二维码（`admin-web/src/views/activity/questionQr.vue`，2026-12-15 新增）：选择问卷活动（activityType=1）后以前端 qrcode 库渲染，码内容为 URL `${origin}/question?activityCode=ACTxxx`——公众平台「扫普通链接二维码打开小程序」规则前缀需映射到**小程序问卷页**（页面待开发），小程序问卷页从启动参数 `options.q` 解析 activityCode（解析逻辑参考 `mini/src/pages/checkin` 的 parseToken）。活动栏旁按活动 `auto` 字段分支展示：**auto=true** 默认展示「距结束时间倒计时」，到点问卷自动关闭（由后端按 endTime 判定拒绝提交）；**auto=false** 展示「停止问卷」按钮，点击确认后调 **24 号部分更新 `enable=false`**——**后端硬化点：问卷提交接口需按活动 enable 校验，enable=false 时小程序问卷页停止接受答卷数据**。
 
 ### 3.5 奖品管理（6 个，✅ 后端已就绪 · 全 POST · 基础路径 `/api/admin/prize`）
 
@@ -156,8 +158,10 @@
 | `admin-web/src/views/people/peopleSignQr.vue` | 22 号（活动下拉）+ 27 号（`?sign=false` 只查未签到）+ 43 号（签发 token，前端渲染二维码与倒计时） |
 | `admin-web/src/views/prize/index.vue` | 30~35 号 REST（奖品管理，✅ 后端已就绪） |
 | `admin-web/src/views/activity/questionIndex.vue` | 22 号（活动列表，前端过滤 activityType=1 只留问卷活动）+ 36/38/41/42 号（新增/按活动查题/更新/删除题目，✅ 后端已就绪） |
+| `admin-web/src/views/activity/questionQr.vue` | 22 号（活动下拉，前端过滤 activityType=1）+ 24 号（auto=false 停止问卷，enable=false 部分更新）+ 前端本地生成问卷二维码（内容 `${origin}/question?activityCode=ACTxxx`；auto=true 展示到 endTime 的倒计时，auto=false 展示停止按钮） |
 | `miniprogram/pages/login` | 13 号 POST /auth/wx-login |
-| `mini/src/pages/checkin` | 44 号 `/sign/byToken`（扫码核销签到；token 从扫码启动参数 scene / q / token 解析，单按钮页面） |
+| `mini/src/pages/checkin` | 44 号 `/sign/byToken`（扫码核销签到，附 openid；token 从扫码启动参数 scene / q / token 解析，单按钮页面；openid 经 13 号 wx-login 换取并缓存于本地） |
+| `mini/src/pages/problem` | 38 号（按活动编码查题目，problemNo 升序）+ 27 号（按活动编码查人员关联记录）+ 18 号（按 openid 定位答题人身份，避免拉 15 号全池暴露他人 openId）；openid 经 13 号 wx-login 换取并缓存于本地；活动编码从扫码启动参数 q / scene / activityCode 解析（管理端二维码内容 `${origin}/question?activityCode=ACTxxx`，2026-12-15）；答卷提交接口契约待补充 |
 | `miniprogram/pages/number` | WS 的 ASSIGN（显示我的号码）/ DRAW_START（呼吸待开）/ DRAW_RESULT（中奖高亮+振动） |
 
 ## 6. 建议实现顺序

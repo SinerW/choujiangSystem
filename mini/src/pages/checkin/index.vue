@@ -16,6 +16,7 @@
 import { ref, computed } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import api from '@/api'
+import { fetchOpenid } from '@/utils/openid'
 
 const token = ref('') // 扫码得到的签到 token（一次性、3 分钟有效、核销即焚）
 const signing = ref(false)
@@ -61,13 +62,14 @@ function parseToken(options) {
   return ''
 }
 
-/** 核销签到：凭 token 调 /sign/byToken（成功后按钮置灰；token 无效/过期/已核销由后端报错，request 层统一弹错） */
+/** 核销签到：凭 token 调 /sign/byToken，附 openid 供后端绑定人员身份（成功后按钮置灰；token 无效/过期/已核销由后端报错，request 层统一弹错） */
 async function handleSign() {
   if (signing.value || signed.value || !token.value) return
   signing.value = true
   error.value = ''
   try {
-    await api.signByToken(token.value)
+    const openid = await fetchOpenid()
+    await api.signByToken(token.value, openid)
     signed.value = true
     uni.showToast({ title: '签到成功', icon: 'success' })
   } catch (e) {
