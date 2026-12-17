@@ -30,6 +30,10 @@
           >
             <el-option v-for="m in members" :key="m.peopleCode" :label="m.label" :value="m.peopleCode" />
           </el-select>
+          <span class="search-label">小程序版本</span>
+          <el-select v-model="qrVersion" class="version-select" @change="handleVersionChange">
+            <el-option v-for="v in QR_VERSIONS" :key="v.value" :label="v.label" :value="v.value" />
+          </el-select>
         </div>
 
         <!-- 未选全时给引导提示，选中人员后向后端签发 token 并展示其签到二维码 -->
@@ -42,16 +46,15 @@
             {{ currentMember ? currentMember.name : '' }} · {{ currentActivity ? currentActivity.activityName : '' }}
           </div>
           <div class="qr-content">{{ qrToken }}</div>
-          <div class="qr-link">
-            <span class="qr-link__text">{{ qrLink }}</span>
-            <el-button link type="primary" size="small" @click="handleCopyLink">复制链接</el-button>
-          </div>
           <div class="qr-countdown" :class="{ danger: qrExpired || expireSeconds <= 30 }">
             {{ qrExpired ? '签到码已过期，请重新生成' : `签到码 ${countdownText} 后失效` }}
           </div>
           <el-button type="primary" size="small" @click="refreshQr">重新生成</el-button>
-          <div class="muted">真机测试：把上方链接填入微信公众平台「扫普通链接二维码打开小程序」规则的「测试链接」（自己需加入测试范围），手机微信扫码即拉起小程序签到页；正式启用需全网发布，配置步骤见 mini/README.md</div>
+          <div class="muted">真机测试：手机微信扫上方小程序码即拉起小程序签到页（无需再配置公众平台「扫普通链接二维码」URL 规则）；联调时版本选「体验版/开发版」并确保微信公众平台已上传对应版本（体验版需把测试微信加入权限），正式版需已发布上线；详见 mini/README.md</div>
         </div>
+      </el-card>
+      <el-card>
+
       </el-card>
     </div>
   </div>
@@ -59,9 +62,7 @@
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { ElMessage } from 'element-plus'
-import QRCode from 'qrcode'
-import { getActivities, getActivityMembers, getPeople, createSignQrToken } from '../../api'
+import { getActivities, getActivityMembers, getPeople, createSignQrToken, buildQrCode } from '../../api'
 import { peopleComLabel, peopleTypeLabel } from '../../utils/peopleEnums'
 
 const activities = ref([])
@@ -125,11 +126,18 @@ async function handleActivityChange() {
   }
 }
 
-// ==================== 签到二维码（后端签发 token，前端渲染图片） ====================
-// 契约见 UnActivityPeopleApi.md 第 9 节：调 /sign/qrcode 拿 { token, expireSeconds }，二维码内容即 token；
-// 一人一码（重复签发旧码作废）、有效期 3 分钟、核销即焚；扫码方凭 token 调 /sign/byToken 完成签到
-const qrToken = ref('') // 后端签发的一次性签到 token（裸 token，快速比对用）
-const qrLink = ref('') // 签到链接（二维码内容，含 token；可复制到公众平台「测试链接」真机联调）
+// ==================== 签到二维码（43 号签发 token + 46 号生成微信小程序码） ====================
+// 契约：43 号 /sign/qrcode 拿 { token, expireSeconds }（一人一码，重复签发旧码作废；有效期 3 分钟、核销即焚）；
+// 46 号 /build/qrCode 整体透传微信 getwxacodeunlimit 生成小程序码（返回 base64 PNG），scene 携带 token，
+// 扫码直接拉起小程序 pages/checkin/index（无需公众平台 URL 规则），页面从 options.scene 解析 token 调 /sign/byToken 核销
+const qrToken = ref('') // 后端签发的一次性签到 token（裸 token，同时是小程序码 scene 内容）
+// 目标小程序版本（CommonApi.md 联调注意：页面未发正式版时默认 release 会报 page 不存在，联调选体验版/开发版）
+const QR_VERSIONS = [
+  { value: 'trial', label: '体验版' },
+  { value: 'develop', label: '开发版' },
+  { value: 'release', label: '正式版' }
+]
+const qrVersion = ref('trial')
 const qrDataUrl = ref('')
 const qrLoading = ref(false)
 const qrExpired = ref(false)
@@ -150,13 +158,12 @@ function stopCountdown() {
 function resetQr() {
   stopCountdown()
   qrToken.value = ''
-  qrLink.value = ''
   qrDataUrl.value = ''
   qrExpired.value = false
   expireSeconds.value = 0
 }
 
-/** 生成/重新生成：向后端签发 token（人员不在活动中/参数缺失由后端校验并弹错），拿 token 渲染二维码并起失效倒计时 */
+/** 生成/重新生成：43 号签发 token（人员不在活动中由后端校验并弹错）→ 46 号拿 token 生成小程序码 → 起失效倒计时 */
 async function refreshQr() {
   const member = currentMember.value
   const act = currentActivity.value
@@ -164,14 +171,18 @@ async function refreshQr() {
   resetQr()
   qrLoading.value = true
   try {
-    const data = await createSignQrToken(act.activityCode, member.peopleCode)
-    qrToken.value = data.token
-    // 二维码内容为签到链接（携带一次性 token）：微信「扫普通链接二维码打开小程序」要求码内容为 URL，
-    // 规则前缀映射到小程序 pages/checkin/index，扫码后由 options.q 解析出 token 调 /sign/byToken 核销
-    // （本地 localhost 开发环境扫不出小程序，需部署到已配置规则的正式域名；详见 mini/README.md）
-    qrLink.value = `${location.origin}/checkin?token=${data.token}`
-    qrDataUrl.value = await QRCode.toDataURL(qrLink.value, { width: 240, margin: 2 })
-    expireSeconds.value = data.expireSeconds || 180
+    const sign = await createSignQrToken(act.activityCode, member.peopleCode)
+    qrToken.value = sign.token
+    // scene 用裸 token：微信 scene 上限 32 个可见字符，「token=xxx」形式会超长；checkin 页 parseToken 已兼容裸 token
+    // 版本未上传 / page 不存在 / scene 超长等失败由后端把微信 errmsg 带回，request 层统一弹错
+    const img = await buildQrCode({
+      scene: sign.token,
+      page: 'pages/checkin/index',
+      env_version: qrVersion.value,
+      width: 430
+    })
+    qrDataUrl.value = `data:image/png;base64,${img}`
+    expireSeconds.value = sign.expireSeconds || 180
     // 倒计时到 0：token 已作废，清掉二维码图片并提示重新生成
     expireTimer = setInterval(() => {
       expireSeconds.value--
@@ -186,35 +197,17 @@ async function refreshQr() {
   }
 }
 
+/** 切换目标版本：已有码时按新版本重新生成（不同版本拉起的小程序不同，码需重出） */
+function handleVersionChange() {
+  if (qrToken.value && currentMember.value && currentActivity.value) refreshQr()
+}
+
 async function handleMemberChange() {
   // 切换/清空人员：作废旧码与倒计时；选中人员后向后端签发新 token
   if (currentMember.value) {
     await refreshQr()
   } else {
     resetQr()
-  }
-}
-
-// 复制签到链接（用于公众平台「测试链接」等真机联调场景；非 https/localhost 环境走 execCommand 兜底）
-async function handleCopyLink() {
-  const text = qrLink.value
-  if (!text) return
-  try {
-    if (navigator.clipboard && window.isSecureContext) {
-      await navigator.clipboard.writeText(text)
-    } else {
-      const ta = document.createElement('textarea')
-      ta.value = text
-      ta.style.position = 'fixed'
-      ta.style.opacity = '0'
-      document.body.appendChild(ta)
-      ta.select()
-      document.execCommand('copy')
-      document.body.removeChild(ta)
-    }
-    ElMessage.success('签到链接已复制')
-  } catch (e) {
-    ElMessage.error('复制失败，请手动选中复制')
   }
 }
 
@@ -242,6 +235,7 @@ onUnmounted(stopCountdown)
 }
 .activity-select { width: 240px; }
 .member-select { width: 240px; }
+.version-select { width: 120px; }
 
 /* ===== 二维码展示区 ===== */
 .empty-tip {
@@ -271,19 +265,6 @@ onUnmounted(stopCountdown)
   word-break: break-all;
   font-size: 12px;
   color: #606266;
-}
-/* 签到链接行：展示 + 复制（公众平台「测试链接」联调用） */
-.qr-link {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  margin-bottom: 4px;
-  font-size: 12px;
-  color: #606266;
-}
-.qr-link__text {
-  word-break: break-all;
 }
 /* token 失效后的占位框（与二维码同尺寸，避免布局跳动） */
 .qr-expired {

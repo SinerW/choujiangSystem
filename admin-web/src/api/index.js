@@ -205,9 +205,16 @@ export function getActivityMembers(activityCode, sign) {
   )
 }
 
-/** 生成签到二维码 token（✅ 后端已就绪；一人一码，重复生成旧码作废；有效期 3 分钟内存态；后端不产图，前端拿 token 自行渲染，扫码方凭 token 调 /sign/byToken 核销） */
+/** 生成签到二维码 token（✅ 后端已就绪；一人一码，重复生成旧码作废；有效期 3 分钟内存态；扫码方凭 token 调 /sign/byToken 核销） */
 export function createSignQrToken(activityCode, peopleCode) {
   return request.post('/admin/unActivityPeople/sign/qrcode', { activityCode, peopleCode })
+}
+
+/** 生成微信小程序码（✅ 后端已就绪，契约见 CommonApi.md 第 2 节）：参数整体透传微信 getwxacodeunlimit，不用等后端加字段；
+ *  返回 data 为 base64 PNG 字符串，前端拼 data:image/png;base64, 直接展示；
+ *  scene 携带业务参数（微信必填，最长 32 个可见字符），扫码进入小程序后从 options.scene 取回 */
+export function buildQrCode(params) {
+  return request.post('/build/qrCode', params)
 }
 
 /** 添加单个活动人员；批量由调用方逐条循环调用（后端无批量接口，重复关联会失败） */

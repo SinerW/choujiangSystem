@@ -196,6 +196,7 @@ async function handleSubmit() {
     for (const q of questions.value) {
       const problemAnswer = (answers.value[q.id] || []).filter(Boolean).join('||')
       await api.submitAnswer({
+        activityCode:activityCode.value,
         problemCode: q.problemCode,
         answerPeople: answerPeople,
         problemAnswer: problemAnswer
@@ -204,6 +205,10 @@ async function handleSubmit() {
     }
     submitted.value = true
     uni.showToast({ title: '提交成功', icon: 'success' })
+    // 提交成功 → 跳投票结果页（redirectTo 替换当前页，防回退重复提交；携带 openId 供结果页定位身份并等待 WS 推送个人得票）
+    setTimeout(() => {
+      uni.redirectTo({ url: `/pages/result/index?openid=${encodeURIComponent(openid.value)}` })
+    }, 600)
   } catch (e) {
     submitError.value =
       (ok > 0 ? `前 ${ok} 题已提交成功，后续题目未提交，请重试` : '') ||

@@ -16,7 +16,8 @@ export default defineConfig({
       },
       // WebSocket 代理：ws://localhost:5173/ws -> ws://localhost:8080/ws
       '/ws': {
-        target: 'ws://localhost:8080',
+        // target: 'ws://localhost:8080',
+        target: 'http://192.168.2.33:8080',
         ws: true
       }
     }
