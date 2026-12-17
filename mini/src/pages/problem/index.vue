@@ -22,12 +22,14 @@ const error = ref('')
 /** 人员池 peopleCode → 人员对象 */
 const peopleMap = computed(() => new Map(peoplePool.value.map((p) => [p.peopleCode, p])))
 
-/** 本活动可选人员（27 号关联记录 + 人员池拼接姓名；人员已删除时兜底显示员工编码） */
+/** 本活动可选人员（27 号关联记录 + 人员池拼接姓名；人员已删除时兜底显示员工编码；剔除答题人自己——答卷不能选自己） */
 const memberOptions = computed(() =>
-  memberRecords.value.map((rec) => {
-    const p = peopleMap.value.get(rec.peopleCode)
-    return { peopleCode: rec.peopleCode, name: (p && p.peopleName) || rec.peopleCode }
-  })
+  memberRecords.value
+    .filter((rec) => rec.peopleCode !== (currentPerson.value && currentPerson.value.peopleCode))
+    .map((rec) => {
+      const p = peopleMap.value.get(rec.peopleCode)
+      return { peopleCode: rec.peopleCode, name: (p && p.peopleName) || rec.peopleCode }
+    })
 )
 
 /** 答题人是否在本活动名单中（peopleCode 命中 27 号关联记录；未匹配到身份时为 false） */
@@ -151,6 +153,12 @@ function handlePick(q, idx, e) {
   list.splice(idx, 1, picked.peopleCode)
 }
 
+/** 清除某名次已选人员（选错重选）：该名次回到待选态，人员自动回到其他名次的可选项 */
+function handleClear(q, idx) {
+  const list = answers.value[q.id] || (answers.value[q.id] = [])
+  list.splice(idx, 1, '')
+}
+
 // ==================== 提交答卷（45 号：存 un_problem_people 表，每题一行） ====================
 
 /** 提交前校验：答题人须在活动名单内；每题所有可填名次（可选人员已用完的名次除外）都要选完 */
@@ -188,9 +196,9 @@ async function handleSubmit() {
     for (const q of questions.value) {
       const problemAnswer = (answers.value[q.id] || []).filter(Boolean).join('||')
       await api.submitAnswer({
-        ProblemCode: q.problemCode,
-        AnswerPeople: answerPeople,
-        ProblemAnswer: problemAnswer
+        problemCode: q.problemCode,
+        answerPeople: answerPeople,
+        problemAnswer: problemAnswer
       })
       ok++
     }
@@ -228,20 +236,23 @@ async function handleSubmit() {
       <view v-else class="problem__list">
         <view v-for="q in questions" :key="q.id" class="problem__item">
           <view class="problem__title">{{ q.problemNo }}. {{ q.problemName }}</view>
-          <!-- problemNum = 答案数量：每个名次一个人员下拉（picker）；同题内互斥——已选人员从其他名次的选项里剔除，本名次保留以便回显 -->
+          <!-- problemNum = 答案数量：每个名次一个人员下拉（picker）；同题内互斥——已选人员从其他名次的选项里剔除，本名次保留以便回显；选项不含答题人自己 -->
           <view class="problem__opts">
             <template v-for="(n, idx) in q.problemNum || 0" :key="q.id + '-' + idx">
-              <picker
-                v-if="optionsFor(q, idx).length"
-                mode="selector"
-                :range="optionsFor(q, idx).map((o) => o.name)"
-                :value="pickerIndex(q, idx)"
-                @change="(e) => handlePick(q, idx, e)"
-              >
-                <view class="problem__opt" :class="answerCode(q, idx) ? 'problem__opt--filled' : 'problem__opt--placeholder'">
-                  {{ answerCode(q, idx) ? `排名第 ${n} 位：${answerLabel(q, idx)}` : `请选择排名第 ${n} 位的人员` }}
-                </view>
-              </picker>
+              <!-- 有可选人员：picker 选择；已选时右侧悬浮清除按钮，选错可清掉重选（按钮是 picker 的兄弟节点，点击不会误触选择器） -->
+              <view v-if="optionsFor(q, idx).length" class="problem__opt-wrap">
+                <picker
+                  mode="selector"
+                  :range="optionsFor(q, idx).map((o) => o.name)"
+                  :value="pickerIndex(q, idx)"
+                  @change="(e) => handlePick(q, idx, e)"
+                >
+                  <view class="problem__opt" :class="answerCode(q, idx) ? 'problem__opt--filled' : 'problem__opt--placeholder'">
+                    {{ answerCode(q, idx) ? `排名第 ${n} 位：${answerLabel(q, idx)}` : `请选择排名第 ${n} 位的人员` }}
+                  </view>
+                </picker>
+                <view v-if="answerCode(q, idx)" class="problem__opt-clear" @click="handleClear(q, idx)">×</view>
+              </view>
               <!-- 名次数超过活动人数时，剩余名次无可选人员，渲染禁用态占位 -->
               <view v-else class="problem__opt problem__opt--disabled">排名第 {{ n }} 位（可选人员已用完）</view>
             </template>
@@ -347,7 +358,9 @@ async function handleSubmit() {
       color: #c0c4cc;
     }
 
+    /* 已选态右侧给清除按钮让位，避免人名被盖住 */
     &--filled {
+      padding-right: 76rpx;
       color: #303133;
       border-color: #3392ff;
       background-color: rgba(51, 146, 255, 0.06);
@@ -357,6 +370,25 @@ async function handleSubmit() {
       color: #c0c4cc;
       background-color: #fafafa;
     }
+  }
+
+  &__opt-wrap {
+    position: relative;
+  }
+
+  &__opt-clear {
+    position: absolute;
+    top: 50%;
+    right: 16rpx;
+    width: 44rpx;
+    height: 44rpx;
+    transform: translateY(-50%);
+    border-radius: 50%;
+    background-color: #c0c4cc;
+    color: #ffffff;
+    font-size: 28rpx;
+    line-height: 44rpx;
+    text-align: center;
   }
 
   &__footer {

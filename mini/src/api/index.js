@@ -9,9 +9,9 @@ export default {
   login: (data) => http.post('api/login', data, { loading: true, loadingText: '登录中' }),
   // 示例：获取用户信息
   getUserInfo: () => http.get('api/user/info', {}, { silent: true }),
-  // 13 号：wx.login 的 code 换登录信息（NEED_API.md 13 号；返回体 { token, userId, nickname, openid }，openid 由后端 code2Session 换取；silent：作为签到前置步骤，失败不打扰用户）
+  // 13 号：wx.login 的 code 换 openid（NEED_API.md 13 号；入参 code，openid 由后端调微信 code2Session 真实换取；silent：作为签到/问卷前置步骤，失败不打扰用户，由 openid.js 降级为空串）
   wxLogin: (code) =>
-    http.post('api/auth/wx-login', { code }, { silent: true }),
+    http.post('api/wx/getOpenId', { code }, { silent: true }),
   // 扫码核销签到（NEED_API.md 44 号：token 一次性、核销即焚；后端校验无效/过期/已核销并返回 msg；openid 供后端绑定人员身份，获取失败传空串由后端裁决）
   signByToken: (token, openid = '') =>
     http.post('api/admin/unActivityPeople/sign/byToken', { token, openid }, { loading: true, loadingText: '签到中' }),

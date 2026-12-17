@@ -50,7 +50,7 @@
 
 | # | 方法 | 路径 | 请求体 | data 出参 | 说明 |
 |---|------|------|--------|-----------|------|
-| 13 | POST | `/api/auth/wx-login` | `{ code }` | `{ token, userId, nickname, openid }` | wx.login 的 code 换 token + openid；token 可模拟签发，**openid 需真实调微信 code2Session 换取**（2026-12-15 契约扩展：44 号扫码签到依赖 openid 绑定人员身份；换取失败/返回缺 openid 时小程序端降级传空串） |
+| 13 | POST | `/api/wx/getOpenId` | `{ code }` | `{ openid }` | wx.login 的 code 换 openid，**openid 需真实调微信 code2Session 换取**（2026-12-15 契约扩展：44 号扫码签到依赖 openid 绑定人员身份；2026-12-16 接口地址由 `/api/auth/wx-login` 调整为 `/api/wx/getOpenId`，换取失败/返回缺 openid 时小程序端降级传空串） |
 
 投票页（pages/vote）目前为业务占位骨架，暂不需要接口；业务定稿后在此文档追加。
 

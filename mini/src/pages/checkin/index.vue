@@ -69,6 +69,7 @@ async function handleSign() {
   error.value = ''
   try {
     const openid = await fetchOpenid()
+    console.log("第一次获取openid"+openid)
     await api.signByToken(token.value, openid)
     signed.value = true
     uni.showToast({ title: '签到成功', icon: 'success' })
