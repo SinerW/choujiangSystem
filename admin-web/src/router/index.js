@@ -47,6 +47,13 @@ const routes = [
     meta: { requiresAuth: true, title: '年会抽奖', bare: true }
   },
   {
+    // 年会抽奖（老虎机）独立页：仅从首页卡片以浏览器新标签页打开，不在左侧菜单；bare 跳过布局
+    path: '/lottery/slot-machine',
+    name: 'SlotMachinePage',
+    component: () => import('../views/lottery/slotMachine.vue'),
+    meta: { requiresAuth: true, title: '老虎机抽奖', bare: true }
+  },
+  {
     path: '/prize',
     name: 'Prize',
     component: () => import('../views/prize/index.vue'),

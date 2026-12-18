@@ -53,19 +53,22 @@
           <div class="muted">真机测试：手机微信扫上方小程序码即拉起小程序签到页（无需再配置公众平台「扫普通链接二维码」URL 规则）；联调时版本选「体验版/开发版」并确保微信公众平台已上传对应版本（体验版需把测试微信加入权限），正式版需已发布上线；详见 mini/README.md</div>
         </div>
       </el-card>
-      <el-card>
-
-      </el-card>
     </div>
   </div>
 </template>
 
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
-import { getActivities, getActivityMembers, getPeople, createSignQrToken, buildQrCode } from '../../api'
+import {
+  getActivities,
+  getActivityMembers,
+  getPeople,
+  createSignQrToken,
+  buildQrCode
+} from '../../api'
 import { peopleComLabel, peopleTypeLabel } from '../../utils/peopleEnums'
 
-const activities = ref([])
+const activities = ref([]) // 活动列表（本页只服务普通活动，activityType === 0）
 const activityId = ref(null)
 const peoplePool = ref([]) // 全局员工池（复用员工管理 getPeople 接口，拼接姓名/部门/openId）
 const memberRecords = ref([]) // 该活动的人员关联记录（只存 peopleCode / sign 等，展示字段靠员工池拼接）
@@ -103,7 +106,6 @@ async function loadData() {
   // 活动列表与员工池并行加载；员工池供关联记录拼接姓名/部门/openId
   try {
     const [list, pool] = await Promise.all([getActivities(), getPeople()])
-    // 本页只服务普通活动（activityType === 0）；问卷/抽奖活动不走此签到流程
     activities.value = (list || []).filter((a) => a.activityType === 0)
     peoplePool.value = pool || []
   } catch (e) { /* 已统一弹错 */ }
@@ -137,7 +139,7 @@ const QR_VERSIONS = [
   { value: 'develop', label: '开发版' },
   { value: 'release', label: '正式版' }
 ]
-const qrVersion = ref('trial')
+const qrVersion = ref('develop')
 const qrDataUrl = ref('')
 const qrLoading = ref(false)
 const qrExpired = ref(false)
@@ -179,6 +181,7 @@ async function refreshQr() {
       scene: sign.token,
       page: 'pages/checkin/index',
       env_version: qrVersion.value,
+      check_path :false,
       width: 430
     })
     qrDataUrl.value = `data:image/png;base64,${img}`

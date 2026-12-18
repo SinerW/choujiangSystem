@@ -15,6 +15,10 @@ export default {
   // 扫码核销签到（NEED_API.md 44 号：token 一次性、核销即焚；后端校验无效/过期/已核销并返回 msg；openid 供后端绑定人员身份，获取失败传空串由后端裁决）
   signByToken: (token, openid = '') =>
     http.post('api/admin/unActivityPeople/sign/byToken', { token, openid }, { loading: true, loadingText: '签到中' }),
+  // 48 号：查询人员在本活动是否已签到（⚠️ 待后端开发，NEED_API.md 48 号）：token（扫码得到，后端由此定位活动）+ openid；
+  // 已签到时 checkin 页直接跳功能导航页，不展示「签到」按钮（避免重复核销报「该人员已签到」错）；silent：自检失败不打扰正常签到流程
+  checkSign: (token, openid = '') =>
+    http.post('api/admin/unActivityPeople/checkSign', { token, openid }, { silent: true }),
   // 38 号：按活动编码查题目列表（NEED_API.md 38 号；按 problemNo 升序，无题目返回 []；silent：页面级加载失败由页面自己渲染错误态，不重复弹 toast）
   getProblemsByActivity: (activityCode) =>
     http.post(`api/admin/unActivityProblem/activity/${activityCode}`, {}, { silent: true }),

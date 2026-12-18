@@ -30,6 +30,14 @@
         "navigationBarTitleText": "投票结果",
         "enablePullDownRefresh": false
       }
+    },
+    {
+      // 功能导航页：进页自检（48 号）发现已签到的人员由 checkin 页 redirectTo 进入，提供 问卷 / 签到 两个入口栏
+      "path": "pages/nav/index",
+      "style": {
+        "navigationBarTitleText": "功能导航",
+        "enablePullDownRefresh": false
+      }
     }
   ],
   "subPackages": [

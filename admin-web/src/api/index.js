@@ -267,6 +267,12 @@ export function getProblemByCode(code) {
   return request.post(`/admin/unActivityProblem/code/${encodeURIComponent(code)}`)
 }
 
+/** 按活动编码查答卷列表（⚠️ 47 号待后端开发：查 un_problem_people 表，problemCode 关联 38 号题目；
+ *  无答卷返回空数组 []；投票结果页汇总用——problemAnswer 为 peopleCode 按 || 拼接的字符串，顺序即名次） */
+export function getActivityAnswers(activityCode) {
+  return request.post(`/admin/unProblemPeople/activity/${encodeURIComponent(activityCode)}`)
+}
+
 // ==================== 奖品管理（✅ 已接真实后端，无 mock；契约见 D:\workdoc\产品设计\抽奖系统\后端接口\PrizeApi.md） ====================
 // 后端约定：基础路径 /api/admin/prize，全部 POST（PUT/DELETE 不经网关），鉴权暂不校验，响应字段名为 msg（request 层已兼容）
 

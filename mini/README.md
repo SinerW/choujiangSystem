@@ -59,6 +59,7 @@ npm run build:h5
     ├── pages/checkin/       # 扫码签到页（单按钮，凭 token 调 /sign/byToken 核销）
     ├── pages/problem/       # 问卷填写页（名次下拉互斥选人，逐题调 45 号提交）
     ├── pages/result/        # 投票结果页（openId 定位身份 + WS 推送本人各名次得票，数字滚动）
+    ├── pages/nav/           # 功能导航页（48 号自检已签到后跳入；问卷/签到两个入口栏，落地处理业务占位）
     ├── utils/ws.js          # WebSocket 工具（/ws?token= 握手、PING 心跳、断线自动重连）
     └── pkg-example/         # 分包示例
 ```

@@ -22,6 +22,7 @@ const token = ref('') // 扫码得到的签到 token（一次性、3 分钟有�
 const signing = ref(false)
 const signed = ref(false)
 const error = ref('')
+const peopleCode = ref('')
 
 const tip = computed(() => {
   if (signed.value) return '签到成功'
@@ -31,12 +32,33 @@ const tip = computed(() => {
 })
 
 onLoad((options) => {
-  // 兼容三种进入方式：
-  // 1) 扫普通链接二维码（微信公众平台配置 URL 规则）：原始链接 encodeURIComponent 后放在 options.q
-  // 2) 扫小程序码：scene 参数（token 或 token=xxx 形式）
-  // 3) 开发调试 / 页面直跳：token 直接挂在 options 上
   token.value = parseToken(options)
+  checkAlreadySigned()
 })
+
+/** 进页自检（48 号，⚠️ 待后端开发）：openid + token 传后端查该人员在本活动是否已签到；
+ *  已签到 → 跳功能导航页（携带 openId/peopleCode），本页不再展示「签到」按钮（避免重复核销报「该人员已签到」错）；
+ *  未签到 / 查询失败（含接口未就绪）→ 静默忽略，照常展示「签到」按钮 */
+async function checkAlreadySigned() {
+  const openid = await fetchOpenid()
+  if (!token.value || !openid) return
+  try {
+    const res = await api.checkSign(token.value, openid)
+    if (res && res.signed) {
+      peopleCode.value = res.peopleCode;
+      toLink({ peopleCode: res.peopleCode || '', openId: openid })
+    }
+  } catch (e) { /* 自检失败不阻塞正常签到（http 已 silent，这里再兜底吞掉） */ }
+}
+
+/** 已签到跳转：进功能导航页（问卷 / 签到两个入口），redirectTo 替换当前页防止回退重复签到 */
+function toLink(obj) {
+  const peopleCode = obj.peopleCode
+  const openId = obj.openId
+  uni.redirectTo({
+    url: `/pages/nav/index?openid=${encodeURIComponent(openId || '')}&peopleCode=${encodeURIComponent(peopleCode || '')}`
+  })
+}
 
 /** 从启动参数中解析签到 token */
 function parseToken(options) {
@@ -73,6 +95,7 @@ async function handleSign() {
     await api.signByToken(token.value, openid)
     signed.value = true
     uni.showToast({ title: '签到成功', icon: 'success' })
+    toLink({ peopleCode: peopleCode.value || '', openId: openid })
   } catch (e) {
     error.value = (e && (e.msg || e.message)) || '签到失败，请重新扫码'
   } finally {

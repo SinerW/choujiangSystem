@@ -37,7 +37,7 @@ const modules = [
   // { path: '/people', icon: '👥', name: '人员管理', desc: '员工 / 访客名单维护与批量导入' },
   // { path: '/prize', icon: '🎁', name: '奖品管理', desc: '奖品信息维护、启用与停用' },
   { path: '/people/sign/qr', icon: '✅', name: '人员签到', desc: '活动人员签到', blank: true },
-  { path: '/lottery/double-ball', icon: '🎛️', name: '年会抽奖', desc: '奖品抽奖活动', blank: true },
+  { path: '/lottery/slot-machine', icon: '🎛️', name: '年会抽奖', desc: '奖品抽奖活动', blank: true },
   // { path: '/activity', icon: '📅', name: '活动管理', desc: '活动创建、生效时间与人员配置' },
   // 问卷二维码独立页：选问卷活动（activityType=1）出码供微信扫码答题；auto=true 倒计时到结束时间，auto=false 手动停止
   { path: '/activity/question/qr', icon: '📝', name: '问卷调查', desc: '问卷活动二维码与停止控制', blank: true }
