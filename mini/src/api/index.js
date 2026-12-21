@@ -19,6 +19,11 @@ export default {
   // 已签到时 checkin 页直接跳功能导航页，不展示「签到」按钮（避免重复核销报「该人员已签到」错）；silent：自检失败不打扰正常签到流程
   checkSign: (token, openid = '') =>
     http.post('api/admin/unActivityPeople/checkSign', { token, openid }, { silent: true }),
+  // 49 号：按 openId 查人员在当前普通活动（activityType=0，后端取最新一条）是否已签到（⚠️ 待后端开发，NEED_API.md 49 号）：
+  // nav 功能导航页进页自检用——手上只有登录态 openid 没有 token（48 号要扫码 token，本页没有）；
+  // 已签到留守导航页，未签到自动转签到页；silent：自检失败由页面降级处理，不弹错
+  checkSignByOpenid: (openid = '') =>
+    http.post('api/admin/unActivityPeople/checkSignByOpenid', { openid }, { silent: true }),
   // 38 号：按活动编码查题目列表（NEED_API.md 38 号；按 problemNo 升序，无题目返回 []；silent：页面级加载失败由页面自己渲染错误态，不重复弹 toast）
   getProblemsByActivity: (activityCode) =>
     http.post(`api/admin/unActivityProblem/activity/${activityCode}`, {}, { silent: true }),
@@ -32,6 +37,11 @@ export default {
   getPeopleList: () => http.post('api/admin/people/list', {}, { silent: true }),
   // 45 号：提交问卷答卷（NEED_API.md 45 号；存 un_problem_people 表，每题一行：ProblemCode=问题编码 / AnswerPeople=答题人员工编码 / ProblemAnswer=名次答案按 || 拼接的字符串）
   submitAnswer: (data) => http.post('api/admin/unProblemPeople', data, { loading: true, loadingText: '提交中' }),
+  // 53 号：单人统计——某员工在本题各名次的得票数（NEED_API.md 53 号，UnActivityProblemApi.md 接口 11）：
+  // votes 数组下标 0 = 第一名，没得过票的名次返回 0（不在名单/未作答/未统计也全 0，不报错）。
+  // 常规路径订阅 WS PROBLEM_RESULT（题目关闭统计后按人定向推送），本接口作离线兜底——错过推送重进问卷页时主动拉一次；silent：失败不打扰
+  getMyVotes: (problemCode, peopleCode) =>
+    http.post('api/admin/unProblemPeople/count/people', { problemCode, peopleCode }, { silent: true }),
   // 示例：上传文件
   uploadFile: (filePath) => {
     return new Promise((resolve, reject) => {

@@ -16,7 +16,7 @@
       }
     },
     {
-      // 问卷填写页：管理端问卷二维码（URL 携带 activityCode）经「扫普通链接二维码打开小程序」规则拉起
+      // 问卷填写页：功能导航页「问卷」入口跳入（URL 携带 openid/peopleCode）；题目由管理端逐题广播（50 号推送 → WS PROBLEM_START，data 含 activityCode/problemCode/problemName/problemNo/problemNum；服务端记「当前题」对晚连/重连用户自动补发，端上按 problemCode 去重见 utils/answered.js），单题展示答完即等下一题，不再扫码进入
       "path": "pages/problem/index",
       "style": {
         "navigationBarTitleText": "问卷填写",

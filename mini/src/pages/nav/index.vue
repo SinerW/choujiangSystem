@@ -1,24 +1,121 @@
 <script setup>
 import { ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow, onHide, onUnload } from '@dcloudio/uni-app'
+import api from '@/api'
+import { fetchOpenid } from '@/utils/openid'
+import { connectWs, closeWs } from '@/utils/ws'
+import { hasAnswered, hasSeen, markSeen, markVotes } from '@/utils/answered'
 
-// 功能导航页：进页自检（48 号）发现已签到的人员由 checkin 页 redirectTo 进入，
-// 提供 问卷 / 签到 两个入口栏；身份参数由 checkin 页携带（后续页面处理待需求确认）
+// 功能导航页：提供 问卷 / 抽奖 两个入口栏；进页自检按 openid 查该员工在当前普通活动
+// （activityType=0，后端取最新一条）的签到状态——已签到留守本页，未签到自动转签到页走签到流程
 const openid = ref('')
 const peopleCode = ref('')
 
-onLoad((options) => {
+onLoad((options = {}) => {
   openid.value = decodeURIComponent(options.openid || '')
   peopleCode.value = decodeURIComponent(options.peopleCode || '')
+  checkSigned(options)
 })
 
-// ⚠️ 业务占位：两个入口的落地处理待需求确认后补充（跳问卷需活动编码，来源/传参待定）
-function handleQuestion() {
-  uni.showToast({ title: '问卷入口待实现', icon: 'none' })
+/** 进页自检：openid 取 URL 参数（checkin 页 redirectTo 带入），缺省降级走登录态换取
+ *  （fetchOpenid：缓存 → uni.login + wx-login）；两处都拿不到无法查询，直接转签到页。
+ *  调 48 号 checkSign（token 传空串，仅凭 openid 查当前普通活动签到状态）：
+ *  已签到留守本页（补齐后端返回的 peopleCode）；未签到转签到页；
+ *  查询失败（http 已 silent 这里兜底）——URL 带全 openid+peopleCode
+ *  （checkin 页自检通过才会带全，可信）留守，否则也转签到页 */
+async function checkSigned(options = {}) {
+  if (!openid.value) openid.value = await fetchOpenid()
+  if (!openid.value) {
+    toCheckin(options)
+    return
+  }
+  try {
+    const res = await api.checkSign("",openid.value)
+    if (res && res.signed) {
+      peopleCode.value = res.peopleCode || peopleCode.value
+      return
+    }
+    toCheckin(options)
+  } catch (e) {
+    if (!peopleCode.value) toCheckin(options)
+  }
 }
 
-function handleCheckin() {
-  uni.showToast({ title: '签到入口待实现', icon: 'none' })
+/** 未签到兜底：redirectTo 替换本页，防止回退退回无服务的导航页；
+ *  扫码直达本页时把 token/scene/q 原样透传（再编码一道，签到页 onLoad 里统一解码），
+ *  签到页据此继续解析签到码，避免扫码参数丢失后一直提示「签到码无效」 */
+function toCheckin(options = {}) {
+  const query = ['token', 'scene', 'q']
+    .filter((key) => options[key])
+    .map((key) => `${key}=${encodeURIComponent(options[key])}`)
+    .join('&')
+  uni.redirectTo({ url: `/pages/checkin/index${query ? `?${query}` : ''}` })
+}
+
+/** 问卷入口：跳问卷填写页并携带身份参数（openid + peopleCode，均已经进页自检确认，可信）——
+ *  问卷页有直传身份时免 18 号反查 openid 未注册导致的「未识别答题人」；navigateTo 保留返回本页切换「抽奖」入口的能力。
+ *  ⚠️ 活动编码本页没有，问卷页仍从扫码参数解析（入口直跳暂会提示「未识别到活动编码」，来源待需求定稿） */
+function handleQuestion() {
+  uni.navigateTo({
+    url: `/pages/problem/index?openid=${encodeURIComponent(openid.value)}&peopleCode=${encodeURIComponent(peopleCode.value)}`
+  })
+}
+
+// ⚠️ 业务占位：抽奖入口的落地处理待需求确认后补充（抽奖页 mini 端尚未创建）
+function handleLottery() {
+  uni.showToast({ title: '抽奖入口待实现', icon: 'none' })
+}
+
+// ==================== WS 开题广播/得票推送监听（WebSocketPrompt.md 第 4/5 节；管理端 50 号逐题推送） ====================
+// 用户停留在导航页时收到 PROBLEM_START（单题广播，data 含 activityCode/problemCode/problemName/problemNo/problemNum）
+// → toast 题干提示并自动带入问卷页；另会收到 PROBLEM_RESULT（题目关闭统计后按人定向推送的本人得票，
+// data 只有 problemCode/votes 无题干上下文）→ 落 storage + 轻提示，完整展示在问卷页内。
+// ws.js 为单例连接：跳问卷页时本页 onHide 先 closeWs、问卷页 onLoad 再连，时序安全，回本页 onShow 重连。
+// 注意重连必触发服务端「当前题」补发（2026-12-20 新增补发机制），handleWsMessage 按 problemCode 去重防反复弹跳
+onShow(() => {
+  connectWs({
+    onMessage: handleWsMessage
+    // onClose 静默：导航页不是唯一等待场景，断线重连由 ws.js 兜底，失败不打扰用户
+  })
+})
+
+onHide(() => closeWs())
+onUnload(() => closeWs())
+
+/** WS 消息分派：PROBLEM_RESULT（本人得票定向推送）与 PROBLEM_START（开题广播/补发）两类。
+ *  得票：落 storage（问卷页重进回放「我的得票」），本页只轻提示不跳转——payload 只有 problemCode/votes，
+ *  无题干/名次上下文，问卷页展示才是完整体验。
+ *  开题：跳问卷页并透传广播里的题目信息（activityCode + problemCode/problemName/problemNo/problemNum，
+ *  问卷页凭 problemCode/problemNum 进页即渲染单题，不掉进等待态也不必再调 38 号补题）。
+ *  去重（WebSocketPrompt.md 第 5 节行为 7，必做）：已作答（storage 持久记忆）或本会话已展示过的题
+ *  不再 toast/跳转——答题返回本页必触发重连补发，不去重会把用户反复弹回问卷页 */
+function handleWsMessage(msg) {
+  if (!msg || !msg.type || !msg.data) return
+  if (msg.type === 'PROBLEM_RESULT') {
+    const votes = Array.isArray(msg.data.votes)
+      ? msg.data.votes
+      : String(msg.data.resultCount || '').split('||').map((n) => parseInt(n, 10) || 0)
+    markVotes(msg.data.problemCode, votes)
+    uni.showToast({ title: '有题目的得票结果已出，可进「问卷」查看', icon: 'none' })
+    return
+  }
+  if (msg.type !== 'PROBLEM_START' || !msg.data.problemCode) return
+  const d = msg.data
+  if (hasAnswered(d.problemCode) || hasSeen(d.problemCode)) return
+  markSeen(d.problemCode)
+  uni.showToast({
+    title: d.problemName ? `新题目：${d.problemName}` : '新题目已开启',
+    icon: 'none'
+  })
+  uni.navigateTo({
+    url: `/pages/problem/index?openid=${encodeURIComponent(openid.value)}`
+      + `&peopleCode=${encodeURIComponent(peopleCode.value)}`
+      + `&activityCode=${encodeURIComponent(d.activityCode || '')}`
+      + `&problemCode=${encodeURIComponent(d.problemCode || '')}`
+      + `&problemName=${encodeURIComponent(d.problemName || '')}`
+      + `&problemNo=${d.problemNo || ''}`
+      + `&problemNum=${d.problemNum || ''}`
+  })
 }
 </script>
 
@@ -37,12 +134,12 @@ function handleCheckin() {
         <text class="nav__opt-arrow">›</text>
       </view>
 
-      <!-- 签到入口栏 -->
-      <view class="nav__opt" @click="handleCheckin">
-        <text class="nav__opt-icon nav__opt-icon--checkin">✅</text>
+      <!-- 抽奖入口栏 -->
+      <view class="nav__opt" @click="handleLottery">
+        <text class="nav__opt-icon nav__opt-icon--lottery">🎁</text>
         <view class="nav__opt-body">
-          <text class="nav__opt-name">签到</text>
-          <text class="nav__opt-desc">扫码签到，确认到场</text>
+          <text class="nav__opt-name">抽奖</text>
+          <text class="nav__opt-desc">参与抽奖，赢取幸运好礼</text>
         </view>
         <text class="nav__opt-arrow">›</text>
       </view>
@@ -93,8 +190,8 @@ function handleCheckin() {
       background-color: rgba(51, 146, 255, 0.1);
     }
 
-    &--checkin {
-      background-color: rgba(103, 194, 58, 0.12);
+    &--lottery {
+      background-color: rgba(230, 162, 60, 0.15);
     }
   }
 

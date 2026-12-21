@@ -4,24 +4,13 @@
 
 /**
  * REST 接口层（前缀 /api，开发环境由 vite 代理转发，见 vite.config.js）
- * USE_MOCK=true 时全部走本地 mock（见 utils/mock.js），可完全离线演示
+ * USE_MOCK=true 时登录走本地 mock（见 utils/mock.js）；业务接口均已接真实后端（原 /awards、/rounds mock 契约已下线）
  *
  * 业务占位，后续在此扩展：后端就绪后保持函数签名不变即可无缝切换
  *
  * 与后端约定的最小接口清单：
  * | 方法   | 路径                                   | 说明                                        |
  * | POST   | /api/auth/login                        | 登录 { username, password } -> { token }    |
- * | GET    | /api/awards                            | 奖项列表（含 participantCount）             |
- * | POST   | /api/awards                            | 新建奖项 { name, quota, prize }             |
- * | PUT    | /api/awards/{id}                       | 修改奖项                                    |
- * | DELETE | /api/awards/{id}                       | 删除奖项                                    |
- * | GET    | /api/awards/{id}/participants          | 某奖项参与人员列表（号码 = 顺序，1 起始）   |
- * | POST   | /api/awards/{id}/participants/import   | 批量导入某奖项名单 { text }（多行文本）     |
- * | POST   | /api/awards/{id}/participants          | 单个添加某奖项人员 { name, phone }          |
- * | DELETE | /api/awards/{id}/participants/{number} | 删除某奖项第 number 号（其余号码自动前移）  |
- * | DELETE | /api/awards/{id}/participants          | 清空某奖项名单                              |
- * | POST   | /api/rounds/open                       | 开启本轮（分配号码并广播 ASSIGN）{ awardId } |
- * | POST   | /api/rounds/draw                       | 开始抽奖（广播 DRAW_START / DRAW_RESULT）{ awardId } |
  * | POST   | /api/admin/people                      | 新增人员 { peopleCode, peopleName, peopleType, peopleCom, peopleOpenId }（后端已就绪） |
  * | POST   | /api/admin/people/list                 | 人员列表 ?type=0员工/1访客（可省略查全部）  |
  * | POST   | /api/admin/people/{id}                 | 人员详情                                    |
@@ -53,57 +42,12 @@
  * | POST   | /api/admin/prize/{id}/delete           | 删除奖品                                    |
  */
 import request from '../utils/request'
-import { getWs, isMock } from '../utils/ws'
+import { isMock } from '../utils/ws'
 import { parsePeopleImport } from '../utils/peopleEnums'
 import * as mock from '../utils/mock'
 
 export function login(data) {
   return isMock() ? mock.mockLogin(data) : request.post('/auth/login', data)
-}
-
-export function getAwards() {
-  return isMock() ? mock.mockGetAwards() : request.get('/awards')
-}
-
-export function saveAward(data) {
-  if (isMock()) return mock.mockSaveAward(data)
-  return data.id ? request.put(`/awards/${data.id}`, data) : request.post('/awards', data)
-}
-
-export function deleteAward(id) {
-  return isMock() ? mock.mockDeleteAward(id) : request.delete(`/awards/${id}`)
-}
-
-// ==================== 按奖项配置参与人员 ====================
-
-export function getAwardParticipants(awardId) {
-  return isMock()
-    ? mock.mockGetAwardParticipants(awardId)
-    : request.get(`/awards/${awardId}/participants`)
-}
-
-export function importAwardParticipants(awardId, text) {
-  return isMock()
-    ? mock.mockImportAwardParticipants(awardId, text)
-    : request.post(`/awards/${awardId}/participants/import`, { text })
-}
-
-export function addAwardParticipant(awardId, person) {
-  return isMock()
-    ? mock.mockAddAwardParticipant(awardId, person)
-    : request.post(`/awards/${awardId}/participants`, person)
-}
-
-export function removeAwardParticipant(awardId, number) {
-  return isMock()
-    ? mock.mockRemoveAwardParticipant(awardId, number)
-    : request.delete(`/awards/${awardId}/participants/${number}`)
-}
-
-export function clearAwardParticipants(awardId) {
-  return isMock()
-    ? mock.mockClearAwardParticipants(awardId)
-    : request.delete(`/awards/${awardId}/participants`)
 }
 
 // ==================== 人员管理（✅ 已接真实后端，无 mock；契约见 D:\workdoc\产品设计\抽奖系统\后端接口\PeopleApi.md） ====================
@@ -267,10 +211,28 @@ export function getProblemByCode(code) {
   return request.post(`/admin/unActivityProblem/code/${encodeURIComponent(code)}`)
 }
 
+/** 推送当前问卷题（✅ 后端已就绪，契约见 UnActivityProblemApi.md 第 9 节）：body 只需 problemCode，
+ *  后端回库反查题目后向所有在线小程序 WS 用户广播 PROBLEM_START（逐题推送）；
+ *  补发机制（2026-12-20 后端新增）：推送成功后该题记为服务端「当前题」，晚连/断线重连用户握手成功即自动补发一次，
+ *  重复调本接口 = 手动重推（覆盖当前题）；51 号关闭问卷后「当前题」清空、不再补发；
+ *  返回 data 为回库反查后的题目完整对象（本次前端未消费）；REST 38 号拉题仍是小程序端掉线双保险 */
+export function pushProblem(problemCode) {
+  return request.post('/admin/unActivityProblem/push/problem', { problemCode })
+}
+
 /** 按活动编码查答卷列表（⚠️ 47 号待后端开发：查 un_problem_people 表，problemCode 关联 38 号题目；
  *  无答卷返回空数组 []；投票结果页汇总用——problemAnswer 为 peopleCode 按 || 拼接的字符串，顺序即名次） */
 export function getActivityAnswers(activityCode) {
   return request.post(`/admin/unProblemPeople/activity/${encodeURIComponent(activityCode)}`)
+}
+
+/** 大屏看板：本题各名次得票最多员工（✅ 后端已就绪，契约见 UnActivityProblemApi.md 接口 10，注意基路径是 unProblemPeople）：
+ *  口径由后端定——前一名次获胜者在后续名次不再参选（每人最多占一个名次）、同票按 peopleCode 字典序取先、
+ *  某名次全员 0 票时该名次 peopleCode=null（不给 0 票的人「发奖」）；
+ *  数据源优先读落库统计（题目禁用/接口 6 enable=false 时生成），未落库实时计算返回不写库，投票进行中调用也正确；
+ *  questionQr.vue 投票结果卡数据源（2026-12-20 起替代 47 号前端聚合，每题一调，姓名由 15 号池前端拼接） */
+export function getConsoleVotes(problemCode) {
+  return request.post('/admin/unProblemPeople/count/console', { problemCode })
 }
 
 // ==================== 奖品管理（✅ 已接真实后端，无 mock；契约见 D:\workdoc\产品设计\抽奖系统\后端接口\PrizeApi.md） ====================
@@ -300,19 +262,48 @@ export function getPrizeDetail(id) {
   return request.post(`/admin/prize/${id}`)
 }
 
+// 后端约定：基础路径 /api/admin/prizeFactor，全部 POST（契约见 choujiangDemo/docs/PrizeFactorApi.md）：
+// prizeCode 关联奖品（新增必填、不支持更新换绑）；factorType 0 时间类型 / 1 数字类型（数字非字符串）；
+// factorContent 为 || 分割的占比梯度（如 30||40||30），后端暂只校验每段非空，占比消费语义待抽奖流程接入
+
+/** 因子全量列表（enable 在 URL query：true 只查启用 / false 只查停用 / 不传查全部，body 为空；按 id 倒序） */
+export function getPrizeFactorList(enable) {
+  return request.post('/admin/prizeFactor/list', null, enable != null ? { params: { enable } } : undefined)
+}
+
+/** 按奖品查因子列表（未配置返回空数组不算错误；按 id 升序） */
+export function getPrizeFactors(prizeCode) {
+  return request.post(`/admin/prizeFactor/prize/${prizeCode}`)
+}
+
+/** 按因子编码查询（不存在返回 code:1 由 request 层统一弹错） */
+export function getPrizeFactorByCode(factorCode) {
+  return request.post(`/admin/prizeFactor/code/${factorCode}`)
+}
+
+/** 因子详情（id 不存在返回 code:1） */
+export function getPrizeFactorDetail(id) {
+  return request.post(`/admin/prizeFactor/${id}`)
+}
+
+/** 新增/编辑抽奖因子（factorName 必填；factorCode 由后端生成（前缀 PZF），表单不传；
+ *  编辑为部分更新——prizeCode 关联键不支持换绑（传了被后端忽略），只传名称/类型/占比等可变字段） */
+export function savePrizeFactor(data) {
+  if (data.id) {
+    const { id, prizeCode, ...rest } = data
+    return request.post(`/admin/prizeFactor/${id}/update`, rest)
+  }
+  return request.post('/admin/prizeFactor', data)
+}
+
+/** 删除抽奖因子（换绑奖品走删除 + 重新创建） */
+export function deletePrizeFactor(id) {
+  return request.post(`/admin/prizeFactor/${id}/delete`)
+}
+
 /** 按奖品编码查询（编码含特殊字符时需 encodeURIComponent） */
 export function getPrizeByCode(code) {
   return request.post(`/admin/prize/code/${encodeURIComponent(code)}`)
 }
 
-// ==================== 抽奖控制 ====================
-
-/** 开启本轮：后端为该奖项人员分配号码并向所有用户端广播 ASSIGN */
-export function openRound(awardId) {
-  return isMock() ? mock.mockOpenRound(awardId, getWs()) : request.post('/rounds/open', { awardId })
-}
-
-/** 开始抽奖：后端在该奖项名单内开奖，广播 DRAW_START → DRAW_RESULT */
-export function startDraw(awardId) {
-  return isMock() ? mock.mockDraw(awardId, getWs()) : request.post('/rounds/draw', { awardId })
-}
+// ==================== 抽奖控制（⚠️ 待后端开发：开启抽奖/开奖接口契约未定稿，原 mock 轮次接口 /rounds/* 已随控制台改版下线） ====================

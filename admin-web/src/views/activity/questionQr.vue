@@ -16,13 +16,12 @@
 <!--          <div class="muted">真机测试：手机微信扫上方小程序码即拉起小程序问卷页（无需再配置公众平台「扫普通链接二维码」URL 规则）；联调时版本选「体验版/开发版」并确保微信公众平台已上传对应版本（体验版需把测试微信加入权限），正式版需已发布上线；详见 mini/README.md</div>-->
 <!--        </div>-->
 <!--      </el-card>-->
-      <!-- 投票结果卡：跟随上方所选问卷活动，按名次位汇总答卷，每个名次位取得票最多的人（行数 = 题目名次数量） -->
+      <!-- 投票结果卡：跟随上方所选问卷活动，逐题调 52 号取「各名次得票最多员工」（口径后端算，行数 = rankCount；0 票名次虚位，前三名立柱领奖台、第 4 名起文字列表） -->
       <el-card shadow="never" class="vote-card">
         <template #header>
           <div class="vote-header">
             <span>投票结果（各名次得票最多）</span>
             <div class="vote-header__right">
-              <span v-if="voterCount" class="muted">已有 {{ voterCount }} 人参与投票</span>
               <el-button size="small" :disabled="!selected" :loading="voteLoading" @click="loadVoteResults">
                 刷新
               </el-button>
@@ -92,24 +91,35 @@
 
         <div v-if="!selected" class="empty-tip">请先在上方选择问卷活动</div>
         <div v-else-if="!voteResults.length" v-loading="voteLoading" class="empty-tip">
-          {{ voteLoading ? '加载中…' : '该活动未配置题目或暂无答卷数据' }}
+          {{ voteLoading ? '加载中…' : '该活动未配置题目或暂无得票数据' }}
         </div>
         <template v-else>
           <div v-for="q in voteResults" :key="q.problemCode" class="vote-question">
             <div class="vote-question__title">{{ q.problemName }}</div>
-            <el-table :data="q.rows" size="small" border>
-              <el-table-column label="名次" width="120" align="center">
-                <template #default="{ row }">第 {{ row.rank }} 名</template>
-              </el-table-column>
-              <el-table-column label="人员" align="center">
-                <template #default="{ row }">{{ row.name }}</template>
-              </el-table-column>
-              <el-table-column label="得票" width="120" align="center">
-                <template #default="{ row }">{{ row.count }} 票</template>
-              </el-table-column>
-            </el-table>
+            <!-- 领奖台：前三名立柱（金/银/铜，柱上放人名+票数、柱身放名次），0 票名次虚位柱虚化 -->
+            <div v-if="!q.podium.pedestals.length" class="empty-tip">暂无得票数据</div>
+            <div v-else class="podium">
+              <div
+                  v-for="p in q.podium.pedestals"
+                  :key="p.rank"
+                  class="podium__col"
+                  :class="[`podium__col--${p.rank}`, { 'podium__col--empty': !p.peopleCode }]"
+              >
+                <div class="podium__info">
+                  <div class="podium__name" :title="p.name">{{ p.name }}</div>
+                  <div class="podium__count">{{ p.count }} 票</div>
+                </div>
+                <div class="podium__pillar">{{ p.rank }}</div>
+              </div>
+            </div>
+            <!-- 第 4 名起立柱放不下，以文字行接续 -->
+            <div v-if="q.podium.rest.length" class="podium-rest">
+              <span v-for="p in q.podium.rest" :key="p.rank" class="podium-rest__item">
+                第 {{ p.rank }} 名：{{ p.name }}（{{ p.count }} 票）
+              </span>
+            </div>
           </div>
-          <div class="muted vote-note">统计口径：把每份答卷按「||」拆开，每个名次位上出现最多的人员即该名次得票最多（并列时取先出现者）；投票进行中可点「刷新」拉取最新答卷</div>
+          <div class="muted vote-note">统计口径：后端实时计算（投票进行中也可调用）——每个名次取得票最多者，前一名次获胜者不再参与后续名次评选（每人最多占一个名次），同票按员工编码字典序取先；某名次全员 0 票时该名次虚位（不给 0 票的人「发奖」）</div>
         </template>
       </el-card>
     </div>
@@ -119,7 +129,7 @@
 <script setup>
 import { ref, computed, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { getActivities, getPeople, getActivityProblems, getActivityAnswers, saveProblem, buildQrCode } from '../../api'
+import { getActivities, getPeople, getActivityProblems, saveProblem, pushProblem, getConsoleVotes, buildQrCode } from '../../api'
 
 const activities = ref([]) // 仅问卷活动（activityType === 1）
 const activityId = ref(null)
@@ -241,19 +251,38 @@ function stopCountdown() {
 const selectedProblem = computed(() => problems.value.find((p) => p.problemCode === problemCode.value) || null)
 const problemToggling = ref(false) // 启停请求进行中（防连点）
 
-/** 停止/开启题目（enable 传目标状态；成功后本地同步，tag 与按钮随之切换） */
+/** 停止/开启题目（enable 传目标状态；成功后本地同步，tag 与按钮随之切换）。
+ *  开启时额外调 50 号推送接口：后端回库反查题目并向所有在线小程序 WS 用户广播 PROBLEM_START
+ *  （推送成功后该题记为服务端「当前题」，晚连/重连用户由服务端自动补发）；推送失败不回滚开启状态
+ *  （收集已生效），提示可重新开启重推；停止只改状态不广播 */
 async function handleToggleProblem(enable) {
   const problem = selectedProblem.value
   if (!problem || problemToggling.value) return
   const action = enable ? '开启' : '停止'
   try {
-    await ElMessageBox.confirm(`确认${action}题目「${problem.problemName}」？`, '提示', { type: 'warning' })
+    await ElMessageBox.confirm(
+      enable
+        ? `确认开启题目「${problem.problemName}」？开启后将向所有在线小程序用户推送本题`
+        : `确认停止题目「${problem.problemName}」？`,
+      '提示',
+      { type: 'warning' }
+    )
   } catch (e) { return } // 用户取消
   problemToggling.value = true
   try {
     await saveProblem({ id: problem.id, enable })
     problem.enable = enable // 本地同步状态，tag 变「收集中/已停止」、按钮随之切换
-    ElMessage.success(`题目已${action}`)
+    if (enable) {
+      try {
+        await pushProblem(problem.problemCode)
+        ElMessage.success('题目已开启并推送给在线用户')
+      } catch (e) {
+        // 开启已生效只是广播失败：不回滚（已收到推送的用户可正常作答），可再次「开启」重推
+        ElMessage.warning('题目已开启，但推送失败：可重新点击「开启题目」重推')
+      }
+    } else {
+      ElMessage.success('题目已停止')
+    }
   } catch (e) {
     ElMessage.error((e && (e.msg || e.message)) || `${action}失败`)
   } finally {
@@ -280,68 +309,63 @@ async function loadProblems() {
   }
 }
 
-// ==================== 投票结果（38 号查题目 + 47 号查答卷，前端按名次位汇总得票） ====================
-// 统计口径：每份答卷的 problemAnswer 为 peopleCode 按「||」拼接（顺序即名次）；
-// 每个名次位统计各人员编码出现次数，取得票最多者展示；行数 = 题目 problemNum（名次数量，非数字时兜底答卷最大名次数）
+// ==================== 投票结果（38 号查题目 + 52 号查「各名次得票最多员工」，口径后端算） ====================
+// 2026-12-20 起数据源由 47 号答卷前端聚合改为 52 号 count/console（UnActivityProblemApi.md 接口 10，每题一调）：
+// 后端口径——前一名次获胜者后续名次不再参选（每人最多占一个名次）、同票按 peopleCode 字典序取先、
+// 某名次全员 0 票时该名次 peopleCode=null（不给 0 票的人「发奖」）；数据源优先落库（题目禁用时生成），
+// 未落库实时计算不写库，投票进行中调用也正确。原 47 号 + aggregateVotes 前端聚合作废；
+// 参与人数（answerPeople 去重）随 47 号一起停用——52 号不返回该值，47 号就绪后可恢复
 const peoplePool = ref([]) // 全量人员池（投票结果按 peopleCode 拼接姓名）
 
 /** 人员池 peopleCode → 人员对象 */
 const peopleMap = computed(() => new Map(peoplePool.value.map((p) => [p.peopleCode, p])))
 
 const voteLoading = ref(false)
-const voteResults = ref([]) // 每题一组 { problemCode, problemName, rows: [{ rank, peopleCode, name, count }] }
-const voterCount = ref(0) // 参与投票人数（答卷按 answerPeople 去重）
+// 每题一组 { problemCode, problemName, podium }；podium = buildPodium 产物：
+// pedestals 为上台的前三名行（展示顺序 亚-冠-季），rest 为第 4 名起的文字列表行
+const voteResults = ref([])
 
-/** 按上方所选问卷活动并行拉题目（38 号）与答卷（47 号）后汇总（「刷新」按钮复用；清空活动时清空结果） */
+/** 行数据 → 领奖台数据：按名次升序，前三名上台（不足三名按现有名次布局：2 人=亚-冠、1 人=冠居中），
+ *  第 4 名起并入 rest 以文字展示（立柱放不下）；rows 已是 52 号 winners 顺序，仍排序兜底 */
+function buildPodium(rows) {
+  const sorted = [...rows].sort((a, b) => a.rank - b.rank)
+  const top = sorted.slice(0, 3)
+  const order = top.length >= 3 ? [1, 0, 2] : top.length === 2 ? [1, 0] : [0]
+  return { pedestals: order.map((i) => top[i]), rest: sorted.slice(3) }
+}
+
+/** 按上方所选问卷活动拉题目（38 号）后逐题调 52 号取得票结果（「刷新」按钮复用；清空活动时清空结果） */
 async function loadVoteResults() {
   voteResults.value = []
-  voterCount.value = 0
   const act = selected.value
   if (!act) return
   voteLoading.value = true
   try {
-    const [problems, answers] = await Promise.all([
-      getActivityProblems(act.activityCode),
-      getActivityAnswers(act.activityCode)
-    ])
-    voteResults.value = aggregateVotes(problems || [], answers || [])
-    voterCount.value = new Set((answers || []).map((a) => a.answerPeople).filter(Boolean)).size
+    const problems = (await getActivityProblems(act.activityCode)) || []
+    // 每题一调并行发起；单题失败不拖垮整卡（该题行置空，request 层已统一弹错）
+    const results = await Promise.all(
+      problems.map((q) => getConsoleVotes(q.problemCode).catch(() => null))
+    )
+    voteResults.value = problems.map((q, i) => {
+      const res = results[i]
+      const rows = ((res && res.winners) || []).map((w) => {
+        const p = w.peopleCode ? peopleMap.value.get(w.peopleCode) : null
+        return {
+          rank: w.rank,
+          peopleCode: w.peopleCode || '',
+          name: w.peopleCode ? (p && p.peopleName) || w.peopleCode : '虚位', // 0 票名次无获胜者，台上虚位以待
+          count: w.votes || 0
+        }
+      })
+      return {
+        problemCode: q.problemCode,
+        problemName: q.problemName,
+        podium: buildPodium(rows)
+      }
+    })
   } catch (e) { /* 已统一弹错 */ } finally {
     voteLoading.value = false
   }
-}
-
-/** 汇总答卷：每题按名次位统计各 peopleCode 出现次数，该位得票最多者即该名次结果（并列取先出现） */
-function aggregateVotes(problems, answers) {
-  return problems.map((q) => {
-    const splitLists = answers
-      .filter((a) => a.problemCode === q.problemCode)
-      .map((a) => (a.problemAnswer || '').split('||').filter(Boolean))
-    // 名次数量：problemNum 为数字时用它；非数字（选项配置文本等历史格式）兜底用答卷里出现的最大名次数
-    const parsed = parseInt(q.problemNum, 10)
-    const maxLen = splitLists.reduce((m, l) => Math.max(m, l.length), 0)
-    const slots = parsed > 0 ? parsed : maxLen
-    const tally = Array.from({ length: slots }, () => new Map())
-    splitLists.forEach((codes) => {
-      codes.forEach((code, idx) => {
-        if (idx < slots) tally[idx].set(code, (tally[idx].get(code) || 0) + 1)
-      })
-    })
-    const rows = tally.map((map, idx) => {
-      let best = null
-      map.forEach((count, code) => {
-        if (!best || count > best.count) best = { peopleCode: code, count }
-      })
-      const p = best ? peopleMap.value.get(best.peopleCode) : null
-      return {
-        rank: idx + 1,
-        peopleCode: best ? best.peopleCode : '',
-        name: best ? (p && p.peopleName) || best.peopleCode : '',
-        count: best ? best.count : 0
-      }
-    })
-    return { problemCode: q.problemCode, problemName: q.problemName, rows }
-  })
 }
 
 onUnmounted(stopCountdown)
@@ -434,6 +458,88 @@ onUnmounted(stopCountdown)
   font-size: 14px;
   font-weight: 600;
   color: #303133;
+}
+
+/* ===== 领奖台：立柱底边对齐（align-items: flex-end），高度 冠 > 亚 > 季 ===== */
+.podium {
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  gap: 12px;
+  padding-top: 8px;
+}
+.podium__col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  width: 140px;
+}
+.podium__info {
+  margin-bottom: 8px;
+  max-width: 140px;
+  text-align: center;
+}
+.podium__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 14px;
+  font-weight: 600;
+  color: #303133;
+}
+.podium__count {
+  font-size: 12px;
+  color: #909399;
+}
+.podium__pillar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  width: 100%;
+  padding-top: 8px;
+  box-sizing: border-box;
+  border-radius: 6px 6px 0 0;
+  font-size: 22px;
+  font-weight: 700;
+  color: #ffffff;
+}
+/* 冠/亚/季：金银铜渐变立柱，高度递减营造「领奖台」层次 */
+.podium__col--1 .podium__pillar {
+  height: 120px;
+  background: linear-gradient(180deg, #f7ba2a, #de9d1c);
+}
+.podium__col--2 .podium__pillar {
+  height: 88px;
+  background: linear-gradient(180deg, #c0c4cc, #a8abb2);
+}
+.podium__col--3 .podium__pillar {
+  height: 64px;
+  background: linear-gradient(180deg, #d3a07a, #b07d5b);
+}
+/* 0 票名次：虚位柱灰底虚线，人名/票数同步淡化 */
+.podium__col--empty .podium__pillar {
+  background: #f5f7fa;
+  border: 1px dashed #dcdfe6;
+  border-bottom: none;
+  color: #c0c4cc;
+}
+.podium__col--empty .podium__name {
+  color: #c0c4cc;
+  font-weight: 400;
+}
+.podium__col--empty .podium__count {
+  color: #c0c4cc;
+}
+/* 第 4 名起：文字行接续展示 */
+.podium-rest {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  margin-top: 12px;
+}
+.podium-rest__item {
+  font-size: 13px;
+  color: #606266;
 }
 .vote-note {
   margin-top: 12px;

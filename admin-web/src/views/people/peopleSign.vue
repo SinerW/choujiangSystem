@@ -28,10 +28,19 @@
               </el-tag>
             </template>
           </el-table-column>
-          <!-- 操作只留配置人员；编辑/删除活动与问卷、题目配置不在本页 -->
-          <el-table-column label="操作" width="100">
+          <!-- 操作：配置人员 + 开启/关闭（一键切换活动 enable）；编辑/删除活动与问卷、题目配置不在本页 -->
+          <el-table-column label="操作" width="150">
             <template #default="{ row }">
               <el-button link type="primary" size="small" @click="handleOpenMemberDrawer(row)">配置人员</el-button>
+              <el-button
+                link
+                :type="row.enable ? 'danger' : 'success'"
+                size="small"
+                :disabled="togglingId === row.id"
+                @click="handleToggleEnable(row)"
+              >
+                {{ row.enable ? '关闭' : '开启' }}
+              </el-button>
             </template>
           </el-table-column>
         </el-table>
@@ -242,6 +251,25 @@ async function handleSaveActivity() {
     ElMessage.success('保存成功')
   } catch (e) {
     ElMessage.error(e.message || '保存失败')
+  }
+}
+
+// ==================== 活动开启/关闭（走 24 号 /update 部分更新，只覆盖 enable 字段） ====================
+const togglingId = ref(null) // 正在切换生效状态的活动 id（防连点重复提交）
+
+async function handleToggleEnable(row) {
+  if (togglingId.value) return
+  togglingId.value = row.id
+  const next = !row.enable
+  try {
+    // saveActivity 带 id 走 24 号 /update 部分更新：只传 enable，其余字段不受影响；row.id 为活动 id（非 activityCode）
+    await saveActivity({ id: row.id, enable: next })
+    row.enable = next // 本地改行引用，「是否生效」标签即时联动，免整表刷新
+    ElMessage.success(next ? '已开启' : '已关闭')
+  } catch (e) {
+    ElMessage.error(e.message || '操作失败')
+  } finally {
+    togglingId.value = null
   }
 }
 
