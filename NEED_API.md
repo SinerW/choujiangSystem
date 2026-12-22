@@ -20,7 +20,7 @@
 |------|------|------|
 | Award 奖项 | id, name, quota, prize | name=奖项名称，quota=中奖人数(≥1)，prize=奖品内容（选填） |
 | Participant 人员 | name, phone | phone 选填；属于某个奖项（1 奖项 — N 人员） |
-| People 人员 | id, peopleCode, peopleName, peopleType, peopleCom, peopleOpenId | 全局人员池；peopleType：0 员工 / 1 访客；peopleCom：0 研发部 / 1 商务部 / 2 财务部门 / 4 总经办（**没有 3**）；✅ 后端已提供（见 3.3，全 POST） |
+| People 人员 | id, peopleCode, peopleName, peopleType, peopleCom, peopleOpenId | 全局人员池；peopleType：0 员工 / 1 访客 / 2 老板；peopleCom：0 研发部 / 1 商务部 / 2 财务部门 / 4 总经办（**没有 3**）；✅ 后端已提供（见 3.3，全 POST） |
 | Round 轮次（可选） | awardId, status, winners | status: idle/assigned/drawing/result；winners: `[{number, name}]` |
 | Activity 活动 | id, activityCode, activityName, activityType, beginTime, endTime, enable | activityCode=活动编码（唯一，**新增不传由后端生成**，前缀 ACT）；activityType=活动类型（0 普通 / 1 问卷 / 2 抽奖，可能扩展，前端枚举见 `admin-web/src/utils/activityEnums.js`）；enable=是否启用（JSON 布尔，默认 true）；时间 ISO 带 T；✅ 后端已提供（见 3.4，全 POST） |
 | UnActivityPeople 活动人员关联 | id, unCode, activityCode, peopleCode, enable, sign, createTime | 活动与人员按 activityCode + peopleCode 关联（**组合唯一**）；sign=签到标识（走后端 /sign 专用接口维护）；createTime 后端维护前端只读；✅ 后端已提供（见 3.4，全 POST）；姓名/部门/openId 不在记录上，前端拿 15 号人员池按 peopleCode 拼接展示 |
@@ -61,7 +61,7 @@
 | # | 方法 | 路径 | 请求体 | data 出参 | 说明 |
 |---|------|------|--------|-----------|------|
 | 14 | POST | `/api/admin/people` | `{ peopleCode?, peopleName, peopleType, peopleCom, peopleOpenId }` | 新建的 People（含 id） | 新增；peopleName 必填；peopleCode 可选——**不传由后端生成**（表单新增），传了则校验唯一并采用（批量导入场景） |
-| 15 | POST | `/api/admin/people/list` | —（`?type=0` 只查员工 / `?type=1` 只查访客，可不传查全部） | `[{ ...People }]` | 人员列表（type 在 URL query 上） |
+| 15 | POST | `/api/admin/people/list` | —（`?type=0` 只查员工 / `?type=1` 只查访客 / `?type=2` 只查老板，可不传查全部） | `[{ ...People }]` | 人员列表（type 在 URL query 上） |
 | 16 | POST | `/api/admin/people/{id}` | — | People | 人员详情 |
 | 17 | POST | `/api/admin/people/code/{code}` | — | People | 按员工编码查询 |
 | 18 | POST | `/api/admin/people/openid/{openid}` | — | People | 按 openId 查询（抽奖场景：登录态换人员信息） |

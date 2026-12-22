@@ -12,11 +12,10 @@
                 class="kw-input"
                 :prefix-icon="Search"
               />
-              <!-- 类型筛选走后端列表接口 ?type= 参数 -->
+              <!-- 类型筛选走后端列表接口 ?type= 参数；选项来自 PEOPLE_TYPE_OPTIONS，新增类型自动生效 -->
               <el-select v-model="typeFilter" class="type-select" @change="loadData">
                 <el-option label="全部类型" value="" />
-                <el-option label="员工" :value="0" />
-                <el-option label="访客" :value="1" />
+                <el-option v-for="o in PEOPLE_TYPE_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
               </el-select>
             </div>
             <div class="head-btns">
@@ -32,7 +31,7 @@
           <el-table-column prop="peopleName" label="员工姓名" min-width="100" />
           <el-table-column label="人员类型" width="90">
             <template #default="{ row }">
-              <el-tag size="small" :type="row.peopleType === 1 ? 'warning' : 'primary'" effect="plain">
+              <el-tag size="small" :type="peopleTypeTag(row.peopleType)" effect="plain">
                 {{ peopleTypeLabel(row.peopleType) }}
               </el-tag>
             </template>
@@ -67,9 +66,9 @@
           <el-input v-model="form.peopleName" placeholder="必填" maxlength="20" />
         </el-form-item>
         <el-form-item label="人员类型">
+          <!-- 选项来自 PEOPLE_TYPE_OPTIONS，新增类型自动生效 -->
           <el-radio-group v-model="form.peopleType">
-            <el-radio :value="0">员工</el-radio>
-            <el-radio :value="1">访客</el-radio>
+            <el-radio v-for="o in PEOPLE_TYPE_OPTIONS" :key="o.value" :value="o.value">{{ o.label }}</el-radio>
           </el-radio-group>
         </el-form-item>
         <el-form-item label="员工部门">
@@ -93,7 +92,7 @@
         v-model="importText"
         type="textarea"
         :rows="6"
-        placeholder="每行一条：「编码,姓名,类型,部门」，如 EMP010,王大,员工,研发部；类型(员工/访客)、部门(研发部/商务部/财务部门/总经办) 可省略；自动跳过空行与表头"
+        placeholder="每行一条：「编码,姓名,类型,部门」，如 EMP010,王大,员工,研发部；类型(员工/访客/老板)、部门(研发部/商务部/财务部门/总经办) 可省略；自动跳过空行与表头"
       />
       <template #footer>
         <el-button @click="importDialogVisible = false">取消</el-button>
@@ -108,11 +107,11 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import { getPeople, savePeople, deletePeople, importPeople } from '../../api/index.js'
-import { PEOPLE_COM_OPTIONS, peopleTypeLabel, peopleComLabel } from '../../utils/peopleEnums'
+import { PEOPLE_COM_OPTIONS, PEOPLE_TYPE_OPTIONS, peopleTypeLabel, peopleTypeTag, peopleComLabel } from '../../utils/peopleEnums'
 
 const people = ref([])
 const keyword = ref('')
-const typeFilter = ref('') // ''=全部 / 0=员工 / 1=访客（对应列表接口 ?type= 参数）
+const typeFilter = ref('') // ''=全部 / 0=员工 / 1=访客 / 2=老板（对应列表接口 ?type= 参数）
 const dialogVisible = ref(false)
 const form = ref({ id: null, peopleCode: '', peopleName: '', peopleType: 0, peopleCom: null, peopleOpenId: '' })
 const importDialogVisible = ref(false)

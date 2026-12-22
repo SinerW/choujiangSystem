@@ -74,7 +74,7 @@ npm run dev          # http://localhost:5173
 | POST | `/api/rounds/open` | **开启本轮**：为该奖项人员分配号码并广播 ASSIGN，`{ awardId }` |
 | POST | `/api/rounds/draw` | **开始抽奖**：在该奖项名单内开奖，广播 DRAW_START、DRAW_RESULT，`{ awardId }` |
 | POST | `/api/admin/people` | 新增人员 `{ peopleCode, peopleName, peopleType, peopleCom, peopleOpenId }` |
-| POST | `/api/admin/people/list` | 人员列表 `?type=0员工/1访客`（可省略查全部） |
+| POST | `/api/admin/people/list` | 人员列表 `?type=0员工/1访客/2老板`（可省略查全部） |
 | POST | `/api/admin/people/{id}` | 人员详情 |
 | POST | `/api/admin/people/code/{code}` | 按员工编码查询 |
 | POST | `/api/admin/people/openid/{openid}` | 按 openId 查询 |

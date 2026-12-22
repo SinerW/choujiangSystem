@@ -13,11 +13,11 @@
             <template #default="{ row }">{{ row.activityCode || '—' }}</template>
           </el-table-column>
           <el-table-column prop="activityName" label="活动名称" min-width="120" />
-          <!-- 奖项列读 localStorage 占位数据（awardMap），后端奖项契约未定稿 -->
+          <!-- 奖项列直接读接口 2 号返回的 prizes 数组（抽奖活动后端组装，见 ActivityApi.md；配置入口见奖项配置抽屉） -->
           <el-table-column label="奖项" min-width="140">
             <template #default="{ row }">
-              <span v-if="awardInfo(row.activityCode)">
-                {{ awardInfo(row.activityCode).name }}（{{ awardInfo(row.activityCode).quota }} 名）
+              <span v-if="row.prizes && row.prizes.length">
+                {{ row.prizes.map((p) => `${p.prizeName}（${p.prizeNum}）`).join('、') }}
               </span>
               <span v-else class="muted">未配置</span>
             </template>
@@ -43,7 +43,7 @@
           </el-table-column>
         </el-table>
         <div class="muted mt10">
-          业务占位：开启抽奖 / 开奖控制待后端抽奖模块契约定稿后接入（原 mock 轮次控制已下线）；奖项配置暂存本机浏览器（localStorage，按活动编码一活动一奖项），后端奖项接口就绪后切换为接口保存
+          业务占位：开启抽奖 / 开奖控制待后端抽奖模块契约定稿后接入（原 mock 轮次控制已下线）；奖项配置已接真实接口（从奖品池选一个奖品绑到本活动，保存调奖品 update 接口写 activityCode），奖品本体在「奖品管理」页维护
         </div>
       </el-card>
     </div>
@@ -98,7 +98,7 @@
           <el-table-column prop="peopleName" label="姓名" width="110" />
           <el-table-column label="类型" width="80">
             <template #default="{ row }">
-              <el-tag size="small" :type="row.peopleType === 1 ? 'warning' : 'primary'" effect="plain">
+              <el-tag size="small" :type="peopleTypeTag(row.peopleType)" effect="plain">
                 {{ peopleTypeLabel(row.peopleType) }}
               </el-tag>
             </template>
@@ -119,7 +119,7 @@
       </template>
     </el-drawer>
 
-    <!-- ===== 奖项配置抽屉：一个抽奖活动只配一个奖项（⚠️ 奖项后端契约未定稿，暂存本机 localStorage） ===== -->
+    <!-- ===== 奖项配置抽屉：从奖品池选一个奖品绑到本活动（保存 = 调奖品 update 接口写 activityCode，一活动一奖项） ===== -->
     <el-drawer
       v-model="awardDrawerVisible"
       :title="`奖项配置 · ${awardActivity ? awardActivity.activityName : ''}`"
@@ -127,26 +127,35 @@
     >
       <template v-if="awardActivity">
         <div class="drawer-stat">
-          每个抽奖活动仅配置一个奖项；当前{{ awardForm.configured ? '已配置' : '未配置' }}，保存即覆盖
+          每个抽奖活动仅配置一个奖项；当前{{ boundPrize ? `已绑定「${boundPrize.prizeName}」` : '未配置' }}，保存即绑定
         </div>
         <el-form label-width="100px">
-          <el-form-item label="奖项名称">
-            <el-input v-model="awardForm.name" placeholder="必填，如：一等奖" maxlength="20" />
-          </el-form-item>
-          <el-form-item label="中奖人数">
-            <el-input-number v-model="awardForm.quota" :min="1" :max="999" />
-          </el-form-item>
-          <el-form-item label="奖品内容">
-            <el-input v-model="awardForm.prize" placeholder="如：iPhone 一部（选填）" maxlength="50" />
+          <el-form-item label="选择奖品">
+            <el-select v-model="awardForm.prizeId" placeholder="从奖品池选择" class="w-full" filterable>
+              <!-- 一奖品同时只挂一个活动（后端 7 号接口校验）：已绑其他活动的奖品置灰不可选，选本活动已绑定的为幂等保存 -->
+              <el-option
+                v-for="p in prizePool"
+                :key="p.id"
+                :label="`${p.prizeName}（${p.prizeNum}）`"
+                :value="p.id"
+                :disabled="!!p.activityCode && p.activityCode !== awardActivity.activityCode"
+              >
+                <span>{{ p.prizeName }}（{{ p.prizeNum }}）</span>
+                <el-tag v-if="!p.enable" size="small" type="info" effect="plain" class="ml8">停用</el-tag>
+                <span v-else-if="p.activityCode && p.activityCode !== awardActivity.activityCode" class="bound-hint">
+                  已绑其他活动
+                </span>
+              </el-option>
+            </el-select>
           </el-form-item>
         </el-form>
         <div class="muted">
-          ⚠️ 奖项后端契约未定稿：配置暂存本机浏览器（localStorage），换机器 / 清缓存不保留；后端奖项模块就绪后切换为接口保存
+          绑定走奖品 7 号接口（/prize/bind，query 传 prizeCode + activityCode）；奖品的新增 / 编辑 / 删除在「奖品管理」页维护
         </div>
       </template>
       <template #footer>
         <el-button @click="awardDrawerVisible = false">取消</el-button>
-        <el-button type="primary" @click="handleSaveAward">保存</el-button>
+        <el-button type="primary" :loading="awardSaving" @click="handleSaveAward">保存</el-button>
       </template>
     </el-drawer>
   </div>
@@ -157,9 +166,10 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import {
-  getActivities, getActivityMembers, addActivityMember, removeActivityMember, getPeople
+  getActivities, getActivityMembers, addActivityMember, removeActivityMember, getPeople,
+  getPrizes, bindPrizeActivity
 } from '../../api'
-import { peopleTypeLabel, peopleComLabel } from '../../utils/peopleEnums'
+import { peopleTypeLabel, peopleTypeTag, peopleComLabel } from '../../utils/peopleEnums'
 
 // ==================== 抽奖活动列表（activityType=2；数据同活动管理页，本页只过滤展示） ====================
 const activities = ref([]) // 仅抽奖活动（activityType === 2）；新增/编辑/删除在「活动管理」页完成
@@ -173,6 +183,7 @@ async function loadData() {
   try {
     const list = (await getActivities()) || []
     // 本页只服务抽奖活动（activityType === 2）；普通活动在人员签到页、问卷活动在问卷配置页，同一过滤口径
+    // 抽奖活动行自带 prizes 数组（后端组装的绑定奖品），主表「奖项」列直接读它，不再前端反查
     activities.value = list.filter((a) => a.activityType === 2)
   } catch (e) { /* 已统一弹错 */ }
 }
@@ -273,50 +284,70 @@ async function refreshMembers() {
   members.value = (await getActivityMembers(memberActivity.value.activityCode)) || []
 }
 
-// ==================== 奖项配置（⚠️ 后端奖项契约未定稿，暂存本机 localStorage；一活动一奖项，键=activityCode） ====================
-const AWARD_STORAGE_KEY = 'lotteryActivityAwards'
+// ==================== 奖项配置（配置 = 调奖品 7 号绑定接口 /prize/bind，把奖品挂到活动下；一奖品一活动、一活动一奖项） ====================
 const awardDrawerVisible = ref(false)
 const awardActivity = ref(null)
-const awardForm = ref({ configured: false, name: '', quota: 1, prize: '' })
-const awardMap = ref(readAwardMap()) // 主表「奖项」列展示用（保存后同步刷新）
+const awardForm = ref({ prizeId: null }) // prizeId=所选奖品 id，保存按它调 update
+const awardSaving = ref(false)
+const prizePool = ref([]) // 全局奖品池（复用奖品管理 getPrizes 接口，仅抽屉下拉选项用；绑定状态以活动行 prizes 数组为准）
+const prizeLoaded = ref(false)
 
-/** 从 localStorage 读全量奖项 map（activityCode -> { name, quota, prize }），异常兜底空对象 */
-function readAwardMap() {
-  try {
-    return JSON.parse(localStorage.getItem(AWARD_STORAGE_KEY)) || {}
-  } catch (e) {
-    return {}
-  }
-}
+/** 当前抽屉活动已绑定的奖品：读活动行自带的 prizes 数组（接口 2 号对抽奖活动后端组装；多个时取首条，未配置为 null）。
+ *  按 activityCode 从 activities 反查而非直接持行引用，保存后 loadData 刷新即自动同步，无需重指 */
+const boundPrize = computed(() => {
+  const code = awardActivity.value && awardActivity.value.activityCode
+  const row = activities.value.find((a) => a.activityCode === code)
+  return (row && row.prizes && row.prizes[0]) || null
+})
 
-/** 主表「奖项」列取某活动的奖项配置（未配置返回 null） */
-function awardInfo(activityCode) {
-  return awardMap.value[activityCode] || null
-}
+/** select 当前选中的奖品行（保存按它调绑定接口；未选为 undefined） */
+const selectedPrize = computed(() => prizePool.value.find((p) => p.id === awardForm.value.prizeId))
 
-function handleOpenAwardDrawer(row) {
+async function handleOpenAwardDrawer(row) {
   awardActivity.value = row
   awardDrawerVisible.value = true
-  const saved = awardMap.value[row.activityCode]
-  awardForm.value = saved
-    ? { configured: true, name: saved.name || '', quota: saved.quota || 1, prize: saved.prize || '' }
-    : { configured: false, name: '', quota: 1, prize: '' }
+  try {
+    // 奖品池只在首次打开时拉取，后续复用缓存；不筛 enable——停用奖品可先绑后启（同抽奖因子的习惯）
+    if (!prizeLoaded.value) {
+      prizePool.value = (await getPrizes()) || []
+      prizeLoaded.value = true
+    }
+  } catch (e) { /* 已统一弹错 */ }
+  // 回显当前绑定的奖品（换绑场景 select 先定位到旧奖品）
+  awardForm.value = { prizeId: boundPrize.value ? boundPrize.value.id : null }
 }
 
-function handleSaveAward() {
-  const f = awardForm.value
-  if (!f.name || !f.name.trim()) { ElMessage.warning('请输入奖项名称'); return }
-  if (!f.quota || f.quota < 1) { ElMessage.warning('中奖人数须 ≥ 1'); return }
+async function handleSaveAward() {
+  const target = selectedPrize.value
+  if (!target) { ElMessage.warning('请选择要绑定的奖品'); return }
+  const activityCode = awardActivity.value.activityCode
+  // 本地先拦两道，避免注定失败的请求（接口约束见 PrizeApi.md 7 号）：
+  // 1) 奖品已绑其他活动 → 后端必拒冲突；下拉项已置灰，能走到这多为奖品池数据过期，提示后刷新即可
+  if (target.activityCode && target.activityCode !== activityCode) {
+    const other = activities.value.find((a) => a.activityCode === target.activityCode)
+    ElMessage.warning(`奖品「${target.prizeName}」已绑定活动「${other ? other.activityName : target.activityCode}」，一个奖品同时只能挂在一个活动下`)
+    return
+  }
+  // 2) 后端 bind 只校验奖品侧，「一活动一奖项」由前端把守：本活动已绑其他奖品时不放行（暂无解绑接口，不能自动换绑）
+  if (boundPrize.value && boundPrize.value.id !== target.id) {
+    ElMessage.warning(`本活动已绑定「${boundPrize.value.prizeName}」，一个活动仅能配置一个奖项；更换请先在「奖品管理」删除原奖品`)
+    return
+  }
+  awardSaving.value = true
   try {
-    // 一活动一奖项：map 以 activityCode 为键单条覆盖，结构上保证不出现多奖项
-    const map = readAwardMap()
-    map[awardActivity.value.activityCode] = { name: f.name.trim(), quota: f.quota, prize: (f.prize || '').trim() }
-    localStorage.setItem(AWARD_STORAGE_KEY, JSON.stringify(map))
-    awardMap.value = map // 刷新主表「奖项」列
+    // 7 号绑定接口：query 传 prizeCode + activityCode；同奖品同活动重复提交幂等成功（重试安全）
+    await bindPrizeActivity(target.prizeCode, activityCode)
     awardDrawerVisible.value = false
-    ElMessage.success('保存成功')
-  } catch (e) {
-    ElMessage.error('保存失败：浏览器本地存储不可用')
+    ElMessage.success('绑定成功')
+  } catch (e) { /* 已统一弹错（含后端冲突时带占用活动名的 msg） */ } finally {
+    awardSaving.value = false
+    try {
+      // 无论成败都刷两份数据：活动列表（行内 prizes → 主表奖项列 + 抽屉回显）、奖品池（下拉置灰状态）
+      await Promise.all([
+        loadData(),
+        getPrizes().then((list) => { prizePool.value = list || [] })
+      ])
+    } catch (e) { /* 已统一弹错 */ }
   }
 }
 </script>
@@ -346,4 +377,7 @@ function handleSaveAward() {
   color: #303133;
 }
 .pool-kw { width: 200px; }
+.w-full { width: 100%; }
+.ml8 { margin-left: 8px; }
+.bound-hint { float: right; color: #909399; font-size: 12px; }
 </style>

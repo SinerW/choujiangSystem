@@ -90,16 +90,24 @@
     <el-drawer
       v-model="factorDrawerVisible"
       :title="`抽奖因子配置 - ${factorPrize.prizeName || ''}`"
-      size="640px"
+      size="760px"
     >
       <el-table v-loading="factorLoading" :data="factorList" size="small" border>
-        <el-table-column prop="factorCode" label="因子编码" width="190" />
+        <el-table-column prop="factorCode" label="因子编码" width="160" show-overflow-tooltip />
         <el-table-column prop="factorName" label="因子名称" min-width="110" show-overflow-tooltip />
         <el-table-column label="因子类型" width="90" align="center">
           <template #default="{ row }">{{ factorTypeText(row.factorType) }}</template>
         </el-table-column>
-        <el-table-column label="因子占比" min-width="110" show-overflow-tooltip>
+        <el-table-column label="因子占比" min-width="100" show-overflow-tooltip>
           <template #default="{ row }">{{ row.factorContent || '—' }}</template>
+        </el-table-column>
+        <!-- 因子业务（PrizeFactorApi.md）：START=入职时间 / All=总票数 / PEOPLE=个人得票数，决定人数构建取哪类数据 -->
+        <el-table-column label="因子业务" width="90" align="center">
+          <template #default="{ row }">{{ factorBusinessText(row.factorBusiness) }}</template>
+        </el-table-column>
+        <!-- 因子来源活动编码：投票类业务（All/PEOPLE）关联的活动，编码太长折叠展示 -->
+        <el-table-column label="来源活动" width="150" show-overflow-tooltip>
+          <template #default="{ row }">{{ row.formActivityCode || '—' }}</template>
         </el-table-column>
         <el-table-column label="操作" width="110">
           <template #default="{ row }">
@@ -129,6 +137,32 @@
             <el-option label="数字类型" :value="1" />
           </el-select>
         </el-form-item>
+        <el-form-item label="因子业务">
+          <!-- PrizeFactorApi.md：决定人数构建（buildPrizeNumber）取数来源；value 大小写为后端约定（All 首字母大写）；
+               可清空 = 不指定（后端可空仅透传，空值保存时不传） -->
+          <el-select v-model="factorForm.factorBusiness" class="w-full" clearable placeholder="不指定">
+            <el-option label="入职时间" value="START" />
+            <el-option label="总票数" value="All" />
+            <el-option label="个人得票数" value="PEOPLE" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="needFactorActivity" label="来源活动">
+          <!-- 投票类业务（All/PEOPLE）依赖活动编码关联投票数据，仅此类业务显示且必选；START 只取入职时间用不到活动 -->
+          <el-select
+            v-model="factorForm.formActivityCode"
+            class="w-full"
+            filterable
+            :loading="activityLoading"
+            placeholder="选择问卷活动（Enable=true 且 ActivityType=1）"
+          >
+            <el-option
+              v-for="a in activityOptions"
+              :key="a.activityCode"
+              :label="`${a.activityName}（${a.activityCode}）`"
+              :value="a.activityCode"
+            />
+          </el-select>
+        </el-form-item>
         <el-form-item label="因子占比">
           <el-input v-model="factorForm.factorContent" placeholder="可多填，用 || 分割，如：30||40||30" />
         </el-form-item>
@@ -145,7 +179,15 @@
 import { ref, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
-import { getPrizes, savePrize, deletePrize, getPrizeFactors, savePrizeFactor, deletePrizeFactor } from '../../api'
+import {
+  getPrizes,
+  savePrize,
+  deletePrize,
+  getPrizeFactors,
+  savePrizeFactor,
+  deletePrizeFactor,
+  getActivities
+} from '../../api'
 
 const prizes = ref([])
 const keyword = ref('')
@@ -218,8 +260,32 @@ const factorPrize = ref({}) // 因子抽屉当前关联的奖品行（取 prizeC
 const factorList = ref([])
 const factorLoading = ref(false)
 const factorSubmitting = ref(false)
-const EMPTY_FACTOR_FORM = { id: null, factorName: '', factorType: 1, factorContent: '' }
+const EMPTY_FACTOR_FORM = { id: null, factorName: '', factorType: 1, factorContent: '', factorBusiness: '', formActivityCode: '' }
 const factorForm = ref({ ...EMPTY_FACTOR_FORM })
+
+/** 因子业务 value → 文案（PrizeFactorApi.md：START=入职时间 / All=总票数 / PEOPLE=个人得票数，注意 All 首字母大写；空显示 —） */
+const FACTOR_BUSINESS_TEXT = { START: '入职时间', All: '总票数', PEOPLE: '个人得票数' }
+function factorBusinessText(b) {
+  return FACTOR_BUSINESS_TEXT[b] || '—'
+}
+
+// 来源活动下拉数据源：enable=true 走后端筛选，activityType=1 前端过滤（活动列表接口无类型参数，只能前端筛）
+// 1=问卷活动（PrizeFactorApi.md：formActivityCode 关联问卷投票数据，All/PEOPLE 取票数靠它）
+const activityOptions = ref([])
+const activityLoading = ref(false)
+
+async function loadActivityOptions() {
+  activityLoading.value = true
+  try {
+    const list = (await getActivities(true)) || []
+    activityOptions.value = list.filter((a) => a.activityType === 1)
+  } catch (e) { /* 已统一弹错 */ } finally {
+    activityLoading.value = false
+  }
+}
+
+// 投票类业务（All/PEOPLE）需要来源活动：控制「来源活动」表单项显隐（START 只取入职时间，用不到活动）
+const needFactorActivity = computed(() => ['All', 'PEOPLE'].includes(factorForm.value.factorBusiness))
 
 /** 因子类型 0/1 → 文案（契约：数字非字符串；空值显示 —） */
 function factorTypeText(t) {
@@ -228,12 +294,14 @@ function factorTypeText(t) {
   return '—'
 }
 
-/** 打开因子抽屉：记录关联奖品、重置表单为新增态并拉取该奖品的因子列表（接口 3，空数组=未配置） */
+/** 打开因子抽屉：记录关联奖品、重置表单为新增态并拉取该奖品的因子列表（接口 3，空数组=未配置）；
+ *  同时刷新来源活动下拉（每次打开重拉，保证活动 Enable=true 状态最新） */
 function openFactorDrawer(row) {
   factorPrize.value = row
   factorDrawerVisible.value = true
   resetFactorForm()
   loadFactorList()
+  loadActivityOptions()
 }
 
 /** 拉取当前奖品的因子列表（保存/删除后复用刷新） */
@@ -255,7 +323,9 @@ function handleFactorEdit(row) {
     id: row.id,
     factorName: row.factorName || '',
     factorType: row.factorType === 0 || row.factorType === 1 ? row.factorType : 1,
-    factorContent: row.factorContent || ''
+    factorContent: row.factorContent || '',
+    factorBusiness: row.factorBusiness || '',
+    formActivityCode: row.formActivityCode || ''
   }
 }
 
@@ -270,6 +340,11 @@ async function handleFactorDelete(row) {
 async function handleFactorSave() {
   const f = factorForm.value
   if (!f.factorName || !f.factorName.trim()) { ElMessage.warning('请输入因子名称'); return }
+  // 投票类业务依赖来源活动取投票数据，前端先拦一道（后端对 factorBusiness/formActivityCode 仅透传不校验）
+  if (needFactorActivity.value && !f.formActivityCode) {
+    ElMessage.warning('该因子业务需选择来源活动')
+    return
+  }
   const content = (f.factorContent || '').trim()
   // 后端校验「|| 分割后每段不能为空」，前端先拦一道给出更友好的提示（如 30||40|| 的结尾空段）
   if (content && content.split('||').some((s) => !s.trim())) {
@@ -285,6 +360,9 @@ async function handleFactorSave() {
       factorType: f.factorType
     }
     if (content) payload.factorContent = content
+    // 因子业务/来源活动为空不传（部分更新不变更；后端仅透传存储，不支持置空，换值传新值直接覆盖）
+    if (f.factorBusiness) payload.factorBusiness = f.factorBusiness
+    if (f.formActivityCode) payload.formActivityCode = f.formActivityCode
     await savePrizeFactor(f.id ? { ...payload, id: f.id } : payload)
     ElMessage.success('保存成功')
     resetFactorForm()

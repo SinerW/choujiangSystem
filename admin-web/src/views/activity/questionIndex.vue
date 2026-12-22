@@ -174,7 +174,7 @@
           <el-table-column prop="peopleName" label="姓名" width="110" />
           <el-table-column label="类型" width="80">
             <template #default="{ row }">
-              <el-tag size="small" :type="row.peopleType === 1 ? 'warning' : 'primary'" effect="plain">
+              <el-tag size="small" :type="peopleTypeTag(row.peopleType)" effect="plain">
                 {{ peopleTypeLabel(row.peopleType) }}
               </el-tag>
             </template>
@@ -206,7 +206,7 @@ import {
   getActivityMembers, addActivityMember, removeActivityMember,
   getPeople
 } from '../../api'
-import { peopleTypeLabel, peopleComLabel } from '../../utils/peopleEnums'
+import { peopleTypeLabel, peopleTypeTag, peopleComLabel } from '../../utils/peopleEnums'
 
 const activities = ref([]) // 仅保留问卷活动（activityType === 1）
 

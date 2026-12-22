@@ -12,14 +12,14 @@
  * | 方法   | 路径                                   | 说明                                        |
  * | POST   | /api/auth/login                        | 登录 { username, password } -> { token }    |
  * | POST   | /api/admin/people                      | 新增人员 { peopleCode, peopleName, peopleType, peopleCom, peopleOpenId }（后端已就绪） |
- * | POST   | /api/admin/people/list                 | 人员列表 ?type=0员工/1访客（可省略查全部）  |
+ * | POST   | /api/admin/people/list                 | 人员列表 ?type=0员工/1访客/2老板（可省略查全部）  |
  * | POST   | /api/admin/people/{id}                 | 人员详情                                    |
  * | POST   | /api/admin/people/code/{code}          | 按员工编码查询                              |
  * | POST   | /api/admin/people/openid/{openid}      | 按 openId 查询（登录态换人员信息）          |
  * | POST   | /api/admin/people/{id}/update          | 更新人员（部分更新，只覆盖传入字段）        |
  * | POST   | /api/admin/people/{id}/delete          | 删除人员                                    |
  * | POST   | /api/admin/activity                    | 新增活动 { activityName, activityType?, auto?, beginTime?, endTime?, enable? }，auto=true 自动（关联起止时间）/false 手动（不填时间），编码留空后端生成（前缀 ACT）（后端已就绪） |
- * | POST   | /api/admin/activity/list               | 活动列表 ?enable=true/false（可省略查全部，按 id 倒序） |
+ * | POST   | /api/admin/activity/list               | 活动列表 ?enable=true/false（可省略查全部，按 id 倒序；抽奖活动带 prizes 数组） |
  * | POST   | /api/admin/activity/{id}               | 活动详情                                    |
  * | POST   | /api/admin/activity/code/{code}        | 按活动编码查询                              |
  * | POST   | /api/admin/activity/{id}/update        | 更新活动（部分更新，只覆盖传入字段）        |
@@ -40,6 +40,7 @@
  * | POST   | /api/admin/prize/code/{code}           | 按奖品编码查询                              |
  * | POST   | /api/admin/prize/{id}/update           | 更新奖品（部分更新，只覆盖传入字段）        |
  * | POST   | /api/admin/prize/{id}/delete           | 删除奖品                                    |
+ * | POST   | /api/admin/prize/bind                  | 绑定活动（prizeCode/activityCode 走 query；同奖品同活动幂等；冲突报占用活动） |
  */
 import request from '../utils/request'
 import { isMock } from '../utils/ws'
@@ -53,7 +54,7 @@ export function login(data) {
 // ==================== 人员管理（✅ 已接真实后端，无 mock；契约见 D:\workdoc\产品设计\抽奖系统\后端接口\PeopleApi.md） ====================
 // 后端约定：基础路径 /api/admin/people，全部 POST（PUT/DELETE 不经网关），鉴权暂不校验，响应字段名为 msg（request 层已兼容）
 
-/** 人员列表（type：0 只查员工 / 1 只查访客，不传查全部；type 在 URL query 上，body 为空） */
+/** 人员列表（type：0 只查员工 / 1 只查访客 / 2 只查老板，不传查全部；type 在 URL query 上，body 为空） */
 export function getPeople(type) {
   return request.post('/admin/people/list', null, type != null ? { params: { type } } : undefined)
 }
@@ -107,7 +108,8 @@ export async function importPeople(text) {
 // 后端约定：基础路径 /api/admin/activity，全部 POST（PUT/DELETE 不经网关），列表 enable 走 URL query，鉴权暂不校验
 // 字段为 activityCode/activityName/activityType/beginTime/endTime/enable；时间 ISO 带 T（前端展示自行转空格）；enable/activityType 的枚举约定见 utils/activityEnums.js
 
-/** 活动列表（enable：true 只查生效 / false 只查未生效，不传查全部；enable 在 URL query 上，body 为空；按 id 倒序） */
+/** 活动列表（enable：true 只查生效 / false 只查未生效，不传查全部；enable 在 URL query 上，body 为空；按 id 倒序）；
+ *  抽奖活动（activityType=2）额外带 prizes 数组（后端组装的绑定奖品，仅 list 接口返回，详情/更新不带，前端只读） */
 export function getActivities(enable) {
   return request.post('/admin/activity/list', null, enable != null ? { params: { enable } } : undefined)
 }
@@ -237,6 +239,9 @@ export function getConsoleVotes(problemCode) {
 
 // ==================== 奖品管理（✅ 已接真实后端，无 mock；契约见 D:\workdoc\产品设计\抽奖系统\后端接口\PrizeApi.md） ====================
 // 后端约定：基础路径 /api/admin/prize，全部 POST（PUT/DELETE 不经网关），鉴权暂不校验，响应字段名为 msg（request 层已兼容）
+// 奖项配置约定（lottery/console.vue 用）：抽奖活动与奖品按 prize.activityCode 绑定，建立只走 7 号绑定接口 /bind
+// （普通 update 传 activityCode 会被后端忽略）；约束：一奖品同时只挂一个活动（后端校验，冲突 data 带占用活动）、
+// 一活动只配一个奖项（后端只校验奖品侧，活动侧由前端把守；暂无解绑接口，更换奖项需先删除原奖品）
 
 /** 奖品列表（enable：true 只查启用 / false 只查停用，不传查全部；enable 在 URL query 上，body 为空） */
 export function getPrizes(enable) {
@@ -260,6 +265,12 @@ export function deletePrize(id) {
 /** 奖品详情 */
 export function getPrizeDetail(id) {
   return request.post(`/admin/prize/${id}`)
+}
+
+/** 绑定活动（✅ 后端已就绪，契约见 PrizeApi.md 接口 7）：奖项配置用——把奖品挂到活动下，prizeCode/activityCode 走 URL query（body 为空）；
+ *  同奖品同活动重复提交幂等成功（重试安全）；奖品已绑其他活动时 code=1，msg 已含占用活动名（request 层统一弹错），data 另带占用活动对象（本次未消费） */
+export function bindPrizeActivity(prizeCode, activityCode) {
+  return request.post('/admin/prize/bind', null, { params: { prizeCode, activityCode } })
 }
 
 // 后端约定：基础路径 /api/admin/prizeFactor，全部 POST（契约见 choujiangDemo/docs/PrizeFactorApi.md）：
@@ -304,6 +315,26 @@ export function deletePrizeFactor(id) {
 /** 按奖品编码查询（编码含特殊字符时需 encodeURIComponent） */
 export function getPrizeByCode(code) {
   return request.post(`/admin/prize/code/${encodeURIComponent(code)}`)
+}
+
+/** 构建抽奖人数（✅ 后端已就绪，契约见 choujiangDemo/docs/PrizeApi.md 接口 8）：slotMachine.vue「生成抽奖号码」用——
+ *  按奖项因子算每人票数后随机分配票号落库 un_prize_people，并 WS 向在线用户逐人定向推送 PRIZE_ASSIGN；
+ *  activityCode/prizeCode 走 URL query（body 为空，同绑定活动接口）；重复调用先删旧分配再重新分配（旧票号作废），
+ *  已开过奖的重建会连同历史中奖记录一起清空（重新抽奖语义），调用方需二次确认；
+ *  与开奖互斥：开奖滚动期（约 3 秒）内调用返回 code:1「该奖品正在分配或开奖中，请稍候」（request 层统一弹错）；
+ *  返回 data 为 { prize, factors, people, peopleVotes }（本次仅消费 people 长度做成功提示） */
+export function buildPrizeNumber(activityCode, prizeCode) {
+  return request.post('/admin/prize/build/prizeNumber', null, { params: { activityCode, prizeCode } })
+}
+
+/** 开奖（✅ 后端已就绪，契约见 choujiangDemo/docs/PrizeApi.md 接口 9）：slotMachine.vue「开始」用——
+ *  号码池 = 该奖品全部启用分配行，服务端随机滚动约 3 秒定中奖票号（接口同步阻塞约 3 秒，
+ *  request 全局 timeout 10s 满足文档 ≥5s 建议）；prizeCode 走 URL query；返回 data 为中奖信息
+ *  { prizeCode, prizeName, number, peopleCode, peopleName }（大屏展示含姓名，员工端走 WS PRIZE_WIN）；
+ *  开奖成功后端自动禁用该奖品（prize.enable=false 标识已开完）；重复开奖合法（多份奖品逐个抽，
+ *  同一员工多次中奖 winNumber 只保留最后一次），同奖品滚动期重复调用返回 code:1 互斥提示 */
+export function beginPrize(prizeCode) {
+  return request.post('/admin/prize/begin/prize', null, { params: { prizeCode } })
 }
 
 // ==================== 抽奖控制（⚠️ 待后端开发：开启抽奖/开奖接口契约未定稿，原 mock 轮次接口 /rounds/* 已随控制台改版下线） ====================

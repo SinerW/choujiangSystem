@@ -5,8 +5,9 @@ import api from '@/api'
 import { fetchOpenid } from '@/utils/openid'
 import { connectWs, closeWs } from '@/utils/ws'
 import { hasAnswered, hasSeen, markSeen, markVotes } from '@/utils/answered'
+import { markWin } from '@/utils/winRecord'
 
-// 功能导航页：提供 问卷 / 抽奖 两个入口栏；进页自检按 openid 查该员工在当前普通活动
+// 功能导航页：提供 问卷 / 抽奖 / 抽奖记录 三个入口栏；进页自检按 openid 查该员工在当前普通活动
 // （activityType=0，后端取最新一条）的签到状态——已签到留守本页，未签到自动转签到页走签到流程
 const openid = ref('')
 const peopleCode = ref('')
@@ -61,9 +62,21 @@ function handleQuestion() {
   })
 }
 
-// ⚠️ 业务占位：抽奖入口的落地处理待需求确认后补充（抽奖页 mini 端尚未创建）
+/** 抽奖入口：跳抽奖票号页并携带身份参数（openid + peopleCode，同问卷入口传参）——
+ *  票号页进页凭 openid 调 UnPrizePeopleApi「查自己的参与票号」兜底拉号，停留时靠 WS PRIZE_ASSIGN 实时刷新；
+ *  navigateTo 保留返回本页切换「问卷」入口的能力 */
 function handleLottery() {
-  uni.showToast({ title: '抽奖入口待实现', icon: 'none' })
+  uni.navigateTo({
+    url: `/pages/lottery/index?openid=${encodeURIComponent(openid.value)}&peopleCode=${encodeURIComponent(peopleCode.value)}`
+  })
+}
+
+/** 抽奖记录入口：跳开奖记录页（enable=false 历史分配行 + winPrize 中奖状态），
+ *  与「抽奖」入口同源接口（UnPrizePeopleApi 1 号）按 enable 过滤分流，传参同问卷/抽奖入口 */
+function handleLotteryRecord() {
+  uni.navigateTo({
+    url: `/pages/lotteryResult/index?openid=${encodeURIComponent(openid.value)}&peopleCode=${encodeURIComponent(peopleCode.value)}`
+  })
 }
 
 // ==================== WS 开题广播/得票推送监听（WebSocketPrompt.md 第 4/5 节；管理端 50 号逐题推送） ====================
@@ -97,6 +110,22 @@ function handleWsMessage(msg) {
       : String(msg.data.resultCount || '').split('||').map((n) => parseInt(n, 10) || 0)
     markVotes(msg.data.problemCode, votes)
     uni.showToast({ title: '有题目的得票结果已出，可进「问卷」查看', icon: 'none' })
+    return
+  }
+  if (msg.type === 'PRIZE_ASSIGN') {
+    // 票号分配推送（管理端「构建抽奖人数」后逐人定向推，WebSocketPrompt.md 第 4 节）：本页不消费数据只轻提示
+    // 引导进「抽奖」查看——票号页进页必调 REST 兜底接口，与推送数据一致（UnPrizePeopleApi.md 接入注意 4）；
+    // 无补发机制（WebSocketPrompt.md 第 6 节）不会因重连反复弹跳，无需去重
+    const name = (msg.data && msg.data.prizeName) || '抽奖'
+    uni.showToast({ title: `${name}票号已分配，可进「抽奖」查看`, icon: 'none' })
+    return
+  }
+  if (msg.type === 'PRIZE_WIN') {
+    // 中奖推送（仅中奖员工本人收到，无补发；data 含 activityCode/prizeCode/prizeName/number/peopleCode）：
+    // 先落 storage（utils/winRecord.js）再报喜——/my 不返回中奖行、中奖信息无 REST 兜底，不落库刷新即丢，
+    // 「抽奖记录」页靠它回放中奖卡；用户停留本页时 toast 即时感知，号码详情进记录页看
+    markWin(msg.data)
+    uni.showToast({ title: '恭喜中奖！', icon: 'success' })
     return
   }
   if (msg.type !== 'PROBLEM_START' || !msg.data.problemCode) return
@@ -140,6 +169,16 @@ function handleWsMessage(msg) {
         <view class="nav__opt-body">
           <text class="nav__opt-name">抽奖</text>
           <text class="nav__opt-desc">参与抽奖，赢取幸运好礼</text>
+        </view>
+        <text class="nav__opt-arrow">›</text>
+      </view>
+      <!-- 参与过的抽奖记录入口：开奖/重建后失效的历史分配行（enable=false）含中奖状态，
+           与上方「抽奖」入口的当前有效票号页（enable=true）同源接口按 enable 过滤分流 -->
+      <view class="nav__opt" @click="handleLotteryRecord">
+        <text class="nav__opt-icon nav__opt-icon--record">🏆</text>
+        <view class="nav__opt-body">
+          <text class="nav__opt-name">抽奖记录</text>
+          <text class="nav__opt-desc">查看参与过的抽奖与中奖结果</text>
         </view>
         <text class="nav__opt-arrow">›</text>
       </view>
@@ -192,6 +231,10 @@ function handleWsMessage(msg) {
 
     &--lottery {
       background-color: rgba(230, 162, 60, 0.15);
+    }
+
+    &--record {
+      background-color: rgba(103, 194, 58, 0.15);
     }
   }
 

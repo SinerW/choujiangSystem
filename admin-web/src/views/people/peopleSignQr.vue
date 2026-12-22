@@ -82,20 +82,20 @@ const currentActivity = computed(
 /** 员工池 peopleCode → 人员对象 */
 const peopleMap = computed(() => new Map(peoplePool.value.map((p) => [p.peopleCode, p])))
 
-/** 关联记录 + 员工池拼接出人员下拉选项（人员已删除时兜底显示员工编码）；访客在文案上标注区分 */
+/** 关联记录 + 员工池拼接出人员下拉选项（人员已删除时兜底显示员工编码）；非员工类型（访客/老板）在文案上标注区分 */
 const members = computed(() =>
   memberRecords.value.map((rec) => {
     const p = peopleMap.value.get(rec.peopleCode)
     const name = (p && p.peopleName) || rec.peopleCode
-    const isVisitor = p && p.peopleType === 1
+    const type = p ? p.peopleType : 0
     return {
       peopleCode: rec.peopleCode,
       recordId: rec.id, // 关联记录 id（无 openId 时兜底用于二维码内容）
       name,
       department: p ? peopleComLabel(p.peopleCom) : '',
       openId: (p && p.peopleOpenId) || '',
-      typeLabel: peopleTypeLabel(p ? p.peopleType : 0),
-      label: isVisitor ? `${name}（访客）` : name
+      typeLabel: peopleTypeLabel(type),
+      label: type !== 0 ? `${name}（${peopleTypeLabel(type)}）` : name
     }
   })
 )
