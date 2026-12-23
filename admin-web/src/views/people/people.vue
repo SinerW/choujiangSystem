@@ -39,6 +39,10 @@
           <el-table-column label="员工部门" min-width="80">
             <template #default="{ row }">{{ peopleComLabel(row.peopleCom) || '—' }}</template>
           </el-table-column>
+          <!-- 入职时间（PeopleApi.md startTime）：START 抽奖因子按它分档加票；ISO 转 "YYYY-MM-DD HH:mm" 展示 -->
+          <el-table-column label="入职时间" width="140">
+            <template #default="{ row }">{{ row.startTime ? row.startTime.replace('T', ' ').slice(0, 16) : '—' }}</template>
+          </el-table-column>
           <el-table-column prop="peopleOpenId" label="openId" min-width="200" show-overflow-tooltip>
             <template #default="{ row }">{{ row.peopleOpenId || '—' }}</template>
           </el-table-column>
@@ -75,6 +79,17 @@
           <el-select v-model="form.peopleCom" clearable placeholder="选择部门（选填）" class="com-select">
             <el-option v-for="o in PEOPLE_COM_OPTIONS" :key="o.value" :label="o.label" :value="o.value" />
           </el-select>
+        </el-form-item>
+        <el-form-item label="入职时间">
+          <!-- PeopleApi.md startTime：ISO 带 T（如 2020-05-01T09:00:00），value-format 直接产出该格式提交零转换；
+               [T] 为 dayjs 字面量转义；选填（访客通常不填），清空保存传 null 后端等同未传 -->
+          <el-date-picker
+            v-model="form.startTime"
+            type="datetime"
+            placeholder="选择入职时间（选填）"
+            value-format="YYYY-MM-DD[T]HH:mm:ss"
+            class="w-full"
+          />
         </el-form-item>
         <el-form-item label="openId">
           <el-input v-model="form.peopleOpenId" placeholder="小程序 openId（选填，一般由后端登录态绑定）" />
@@ -113,7 +128,7 @@ const people = ref([])
 const keyword = ref('')
 const typeFilter = ref('') // ''=全部 / 0=员工 / 1=访客 / 2=老板（对应列表接口 ?type= 参数）
 const dialogVisible = ref(false)
-const form = ref({ id: null, peopleCode: '', peopleName: '', peopleType: 0, peopleCom: null, peopleOpenId: '' })
+const form = ref({ id: null, peopleCode: '', peopleName: '', peopleType: 0, peopleCom: null, startTime: null, peopleOpenId: '' })
 const importDialogVisible = ref(false)
 const importText = ref('')
 
@@ -136,7 +151,7 @@ onMounted(loadData)
 
 // ==================== 新增 / 编辑 / 删除 ====================
 function handleAdd() {
-  form.value = { id: null, peopleCode: '', peopleName: '', peopleType: 0, peopleCom: null, peopleOpenId: '' }
+  form.value = { id: null, peopleCode: '', peopleName: '', peopleType: 0, peopleCom: null, startTime: null, peopleOpenId: '' }
   dialogVisible.value = true
 }
 
@@ -147,6 +162,7 @@ function handleEdit(row) {
     peopleName: row.peopleName,
     peopleType: row.peopleType != null ? row.peopleType : 0,
     peopleCom: row.peopleCom != null ? row.peopleCom : null,
+    startTime: row.startTime || null,
     peopleOpenId: row.peopleOpenId || ''
   }
   dialogVisible.value = true
@@ -156,7 +172,8 @@ async function handleSave() {
   const f = form.value
   if (!f.peopleName || !f.peopleName.trim()) { ElMessage.warning('请输入员工姓名'); return }
   try {
-    // peopleCode 由后端生成：新增不传；编辑为部分更新，编码只读回显，不传即不变更
+    // peopleCode 由后端生成：新增不传；编辑为部分更新，编码只读回显，不传即不变更。
+    // startTime 为 ISO 带 T 字符串（date-picker value-format 直接产出）；空值传 null 后端等同未传（PeopleApi.md 口径）
     const { peopleCode, ...payload } = f
     await savePeople({ ...payload, peopleName: f.peopleName.trim() })
     dialogVisible.value = false
@@ -207,4 +224,5 @@ async function handleImport() {
 .mt10 { margin-top: 10px; }
 .muted { color: #909399; font-size: 12px; }
 .com-select { width: 100%; }
+.w-full { width: 100%; }
 </style>

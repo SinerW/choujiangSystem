@@ -20,7 +20,7 @@ onLoad((options = {}) => {
 
 /** 进页自检：openid 取 URL 参数（checkin 页 redirectTo 带入），缺省降级走登录态换取
  *  （fetchOpenid：缓存 → uni.login + wx-login）；两处都拿不到无法查询，直接转签到页。
- *  调 48 号 checkSign（token 传空串，仅凭 openid 查当前普通活动签到状态）：
+ *  调 UnActivityPeopleApi 12 号 checkSign（body 只收小写 openid，查「当前进行中的活动」签到状态）：
  *  已签到留守本页（补齐后端返回的 peopleCode）；未签到转签到页；
  *  查询失败（http 已 silent 这里兜底）——URL 带全 openid+peopleCode
  *  （checkin 页自检通过才会带全，可信）留守，否则也转签到页 */
@@ -31,7 +31,7 @@ async function checkSigned(options = {}) {
     return
   }
   try {
-    const res = await api.checkSign("",openid.value)
+    const res = await api.checkSign(openid.value)
     if (res && res.signed) {
       peopleCode.value = res.peopleCode || peopleCode.value
       return

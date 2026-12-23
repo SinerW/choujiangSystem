@@ -15,15 +15,13 @@ export default {
   // 扫码核销签到（NEED_API.md 44 号：token 一次性、核销即焚；后端校验无效/过期/已核销并返回 msg；openid 供后端绑定人员身份，获取失败传空串由后端裁决）
   signByToken: (token, openid = '') =>
     http.post('api/admin/unActivityPeople/sign/byToken', { token, openid }, { loading: true, loadingText: '签到中' }),
-  // 48 号：查询人员在本活动是否已签到（⚠️ 待后端开发，NEED_API.md 48 号）：token（扫码得到，后端由此定位活动）+ openid；
-  // 已签到时 checkin 页直接跳功能导航页，不展示「签到」按钮（避免重复核销报「该人员已签到」错）；silent：自检失败不打扰正常签到流程
-  checkSign: (token, openid = '') =>
-    http.post('api/admin/unActivityPeople/checkSign', { token, openid }, { silent: true }),
-  // 49 号：按 openId 查人员在当前普通活动（activityType=0，后端取最新一条）是否已签到（⚠️ 待后端开发，NEED_API.md 49 号）：
-  // nav 功能导航页进页自检用——手上只有登录态 openid 没有 token（48 号要扫码 token，本页没有）；
-  // 已签到留守导航页，未签到自动转签到页；silent：自检失败由页面降级处理，不弹错
-  checkSignByOpenid: (openid = '') =>
-    http.post('api/admin/unActivityPeople/checkSignByOpenid', { openid }, { silent: true }),
+  // UnActivityPeopleApi 12 号：查当前微信用户在「当前进行中的活动」（enable=true 且在起止时间窗内）是否已签到
+  // （2026-12-22 契约更新：原 48 号 token 版与 49 号 checkSignByOpenid 合并为本接口——body 只收小写 openid，
+  // 长期有效不依赖 3 分钟签到 token；返回 { signed, activityCode, peopleCode }，openid 未绑定人员时
+  // peopleCode=null 且 signed=false 不算错）。checkin 扫码页 / nav 导航页进页自检共用：已签到不重复核销
+  // （避免「该人员已签到」错）；silent：自检失败不打扰主流程，由页面各自降级
+  checkSign: (openid = '') =>
+    http.post('api/admin/unActivityPeople/checkSign', { openid }, { silent: true }),
   // 38 号：按活动编码查题目列表（NEED_API.md 38 号；按 problemNo 升序，无题目返回 []；silent：页面级加载失败由页面自己渲染错误态，不重复弹 toast）
   getProblemsByActivity: (activityCode) =>
     http.post(`api/admin/unActivityProblem/activity/${activityCode}`, {}, { silent: true }),

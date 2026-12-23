@@ -17,8 +17,9 @@ import { getAnsweredList, markAnswered, markSeen, getVotesMap, markVotes } from 
 // 38 号 REST 拉题保留为双保险（URL 字段不全时按题补齐）。
 // 答完一题原地等下一题广播（每题一行调 45 号），不做整卷提交，也不跳结果页；
 // 本人得票展示（2026-12-20 新增）：题目关闭统计后后端按人定向推送 WS PROBLEM_RESULT（votes 数组下标 0 = 第一名，
-// UnActivityProblemApi.md 接口 11），本页内联展示「我的得票」卡——错过推送（离线）重进已答题时
-// 主动调 53 号 count/people 兜底拉一次；得票落 storage（answered.js）跨页面实例回放；
+// UnActivityProblemApi.md 接口 11），本页内联展示「我的得票」卡——收到推送先用推送数据展示、随即调
+// 53 号 count/people 主动拉一次校准（落库统计为准）；错过推送（离线）重进已答题时也主动调 53 号兜底拉一次；
+// 得票落 storage（answered.js）跨页面实例回放；
 // WS 握手 token 由 ws.js 内部 fetchWsToken 解决（缓存 → uni.login + wx-login）
 const openid = ref('') // nav 页直传的 openid（极端缺省时本地换取兜底）
 const passedPeopleCode = ref('') // nav 页直传的 peopleCode（答题人身份，有值则免 18 号反查）
@@ -145,20 +146,27 @@ function handleWsMessage(msg) {
 }
 
 /** 本人得票推送（题目关闭统计后按人下发，UnActivityProblemApi.md 接口 11）：votes 下标 0 = 第一名，
- *  resultCount 为同数据的「||」拼接串（votes 缺失时解析兜底）。记录后与当前题匹配则立即内联展示「我的得票」卡 */
+ *  resultCount 为同数据的「||」拼接串（votes 缺失时解析兜底）。推送数据先行落库展示（不等请求往返），
+ *  随即调 53 号按落库统计主动拉一次校准——fetchMyVotes 成功会无条件覆盖 myVotesMap/storage，以 REST 为准；
+ *  推送 votes 异常为空时不展示，直接靠这次拉取兜底 */
 function handleProblemResult(data) {
   if (!data || !data.problemCode) return
   const votes = Array.isArray(data.votes)
     ? data.votes
     : String(data.resultCount || '').split('||').map((n) => parseInt(n, 10) || 0)
-  if (!votes.length) return
-  myVotesMap.value = { ...myVotesMap.value, [data.problemCode]: votes }
-  markVotes(data.problemCode, votes)
-  uni.showToast({ title: '本题得票结果已出', icon: 'none' })
+  if (votes.length) {
+    myVotesMap.value = { ...myVotesMap.value, [data.problemCode]: votes }
+    markVotes(data.problemCode, votes)
+    uni.showToast({ title: '本题得票结果已出', icon: 'none' })
+  }
+  // 题目已关闭（PROBLEM_RESULT 即关闭统计的信号）：53 号再拉一次权威数据，防推送缺字段/解析失真；
+  // 身份未就绪时其内部守卫跳过，由 init 尾部兜底补拉
+  fetchMyVotes(data.problemCode)
 }
 
-/** 得票兜底（53 号 count/people）：已答题错过推送（离线）时主动拉一次；
- *  没得过票的名次返回 0（未统计/不在名单也全 0 不报错），失败静默不打扰 */
+/** 本人得票拉取（53 号 count/people）：① 收到 PROBLEM_RESULT 推送后调一次，以落库统计校准推送数据；
+ *  ② 离线错过推送重进已答题时兜底拉一次。没得过票的名次返回 0（未统计/不在名单也全 0 不报错），
+ *  成功无条件覆盖 myVotesMap + storage；失败静默不打扰 */
 async function fetchMyVotes(problemCode) {
   if (!currentPerson.value || !currentPerson.value.peopleCode) return
   try {

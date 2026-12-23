@@ -28,9 +28,10 @@
               </el-tag>
             </template>
           </el-table-column>
-          <!-- 操作：配置人员 + 开启/关闭（一键切换活动 enable）；编辑/删除活动与问卷、题目配置不在本页 -->
-          <el-table-column label="操作" width="150">
+          <!-- 操作：编辑活动信息 + 配置人员 + 开启/关闭（一键切换 enable）；删除活动与问卷配置不在本页 -->
+          <el-table-column label="操作" width="190">
             <template #default="{ row }">
+              <el-button link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
               <el-button link type="primary" size="small" @click="handleOpenMemberDrawer(row)">配置人员</el-button>
               <el-button
                 link
@@ -48,32 +49,32 @@
       </el-card>
     </div>
 
-    <!-- ===== 新增活动抽屉：表单与问卷配置页一致，activityType 固定 0（本页仅创建普通活动） ===== -->
-    <el-drawer v-model="addDrawerVisible" title="新增活动" size="480px">
+    <!-- ===== 新增/编辑活动抽屉（同一抽屉按 editForm.id 区分，表单与问卷配置页一致；activityType 固定 0，本页仅普通活动） ===== -->
+    <el-drawer v-model="editDrawerVisible" :title="editForm.id ? '编辑活动' : '新增活动'" size="480px">
       <el-form label-width="100px">
         <el-form-item label="活动名称">
-          <el-input v-model="addForm.activityName" placeholder="必填" maxlength="30" />
+          <el-input v-model="editForm.activityName" placeholder="必填" maxlength="30" />
         </el-form-item>
         <el-form-item label="是否自动">
           <!-- auto：true=自动（活动按起止时间自动生效），false=手动（不关联时间） -->
-          <el-radio-group v-model="addForm.auto">
+          <el-radio-group v-model="editForm.auto">
             <el-radio :value="true">自动</el-radio>
             <el-radio :value="false">手动</el-radio>
           </el-radio-group>
         </el-form-item>
         <!-- 时间格式：后端约定 ISO 带 T，选择器内用空格格式，保存时做边界转换；仅自动模式显示/填写 -->
-        <el-form-item v-if="addForm.auto" label="活动开始时间">
-          <el-date-picker v-model="addForm.beginTime" type="datetime" placeholder="选择开始时间" value-format="YYYY-MM-DD HH:mm:ss" class="w-full" />
+        <el-form-item v-if="editForm.auto" label="活动开始时间">
+          <el-date-picker v-model="editForm.beginTime" type="datetime" placeholder="选择开始时间" value-format="YYYY-MM-DD HH:mm:ss" class="w-full" />
         </el-form-item>
-        <el-form-item v-if="addForm.auto" label="活动结束时间">
-          <el-date-picker v-model="addForm.endTime" type="datetime" placeholder="选择结束时间" value-format="YYYY-MM-DD HH:mm:ss" class="w-full" />
+        <el-form-item v-if="editForm.auto" label="活动结束时间">
+          <el-date-picker v-model="editForm.endTime" type="datetime" placeholder="选择结束时间" value-format="YYYY-MM-DD HH:mm:ss" class="w-full" />
         </el-form-item>
         <el-form-item label="是否生效">
-          <el-switch v-model="addForm.enable" active-text="生效" inactive-text="未生效" />
+          <el-switch v-model="editForm.enable" active-text="生效" inactive-text="未生效" />
         </el-form-item>
       </el-form>
       <template #footer>
-        <el-button @click="addDrawerVisible = false">取消</el-button>
+        <el-button @click="editDrawerVisible = false">取消</el-button>
         <el-button type="primary" @click="handleSaveActivity">保存</el-button>
       </template>
     </el-drawer>
@@ -160,9 +161,9 @@ import { peopleTypeLabel, peopleTypeTag, peopleComLabel } from '../../utils/peop
 
 const activities = ref([]) // 仅保留普通活动（activityType === 0）
 
-// ----- 新增活动抽屉（activityType 固定 0，本页不允许创建其他类型活动） -----
-const addDrawerVisible = ref(false)
-const addForm = ref({ activityName: '', auto: true, beginTime: '', endTime: '', enable: true })
+// ----- 新增/编辑活动抽屉（同一抽屉按 id 区分；activityType 固定 0，本页不允许创建其他类型活动） -----
+const editDrawerVisible = ref(false)
+const editForm = ref({ id: null, activityName: '', auto: true, beginTime: '', endTime: '', enable: true })
 
 // ----- 配置人员抽屉 -----
 const memberDrawerVisible = ref(false)
@@ -220,14 +221,28 @@ async function loadData() {
 
 onMounted(loadData)
 
-// ==================== 新增活动（activityType 固定 0，走 /api/admin/activity） ====================
+// ==================== 新增/编辑活动（走 /api/admin/activity，api 层按 id 分流新增/24 号部分更新） ====================
 function handleAdd() {
-  addForm.value = { activityName: '', auto: true, beginTime: '', endTime: '', enable: true }
-  addDrawerVisible.value = true
+  editForm.value = { id: null, activityName: '', auto: true, beginTime: '', endTime: '', enable: true }
+  editDrawerVisible.value = true
+}
+
+/** 编辑回显：Activity 行不带 auto 字段，按起止时间是否有值推断（手动活动无时间、自动活动有时间）；
+ *  ISO 带 T 转「YYYY-MM-DD HH:mm:ss」匹配选择器 value-format（保存时再转回 ISO） */
+function handleEdit(row) {
+  editForm.value = {
+    id: row.id,
+    activityName: row.activityName || '',
+    auto: !!(row.beginTime || row.endTime),
+    beginTime: row.beginTime ? String(row.beginTime).replace('T', ' ') : '',
+    endTime: row.endTime ? String(row.endTime).replace('T', ' ') : '',
+    enable: !!row.enable
+  }
+  editDrawerVisible.value = true
 }
 
 async function handleSaveActivity() {
-  const f = addForm.value
+  const f = editForm.value
   if (!f.activityName || !f.activityName.trim()) { ElMessage.warning('请输入活动名称'); return }
   // 仅自动模式关联起止时间（必填、结束晚于开始）；手动模式不填不校验
   if (f.auto) {
@@ -236,17 +251,21 @@ async function handleSaveActivity() {
     if (f.beginTime >= f.endTime) { ElMessage.warning('结束时间须晚于开始时间'); return }
   }
   try {
-    // 时间转 ISO 带 T；activityType 写死 0（本页仅创建普通活动）；activityCode 留空由后端生成（前缀 ACT）
-    // auto=false（手动）时起止时间不传（undefined 不序列化），避免残留误选时间
-    await saveActivity({
+    // 时间转 ISO 带 T；activityCode 留空由后端生成（前缀 ACT）
+    // auto=false（手动）时起止时间不传（undefined 不序列化）——新增避免残留误选时间；编辑为部分更新即不变更
+    // （部分更新无法置空已存时间，但 auto=false 时后端不消费时间，无业务影响）
+    const payload = {
       activityName: f.activityName.trim(),
-      activityType: 0,
       auto: f.auto,
       beginTime: f.auto && f.beginTime ? f.beginTime.replace(' ', 'T') : undefined,
       endTime: f.auto && f.endTime ? f.endTime.replace(' ', 'T') : undefined,
       enable: f.enable
-    })
-    addDrawerVisible.value = false
+    }
+    // 编辑走 24 号 /update 部分更新（api 层按 id 分流）：不传 activityType/activityCode——活动类型与编码均不允许变更
+    if (f.id) payload.id = f.id
+    else payload.activityType = 0 // 新增写死普通活动（本页仅创建普通活动）
+    await saveActivity(payload)
+    editDrawerVisible.value = false
     await loadData()
     ElMessage.success('保存成功')
   } catch (e) {

@@ -319,8 +319,9 @@ export function getPrizeByCode(code) {
 
 /** 构建抽奖人数（✅ 后端已就绪，契约见 choujiangDemo/docs/PrizeApi.md 接口 8）：slotMachine.vue「生成抽奖号码」用——
  *  按奖项因子算每人票数后随机分配票号落库 un_prize_people，并 WS 向在线用户逐人定向推送 PRIZE_ASSIGN；
- *  activityCode/prizeCode 走 URL query（body 为空，同绑定活动接口）；重复调用先删旧分配再重新分配（旧票号作废），
- *  已开过奖的重建会连同历史中奖记录一起清空（重新抽奖语义），调用方需二次确认；
+ *  activityCode/prizeCode 走 URL query（body 为空，同绑定活动接口）；2026-12-22 契约更新：重复构建只删
+ *  「未中奖」的旧分配重新发号，已中奖行保留（多轮开奖历史不会被清掉），已中奖者不参与重新发号、
+ *  号码池按未中奖人员票数总和构建；
  *  与开奖互斥：开奖滚动期（约 3 秒）内调用返回 code:1「该奖品正在分配或开奖中，请稍候」（request 层统一弹错）；
  *  返回 data 为 { prize, factors, people, peopleVotes }（本次仅消费 people 长度做成功提示） */
 export function buildPrizeNumber(activityCode, prizeCode) {
@@ -330,9 +331,11 @@ export function buildPrizeNumber(activityCode, prizeCode) {
 /** 开奖（✅ 后端已就绪，契约见 choujiangDemo/docs/PrizeApi.md 接口 9）：slotMachine.vue「开始」用——
  *  号码池 = 该奖品全部启用分配行，服务端随机滚动约 3 秒定中奖票号（接口同步阻塞约 3 秒，
  *  request 全局 timeout 10s 满足文档 ≥5s 建议）；prizeCode 走 URL query；返回 data 为中奖信息
- *  { prizeCode, prizeName, number, peopleCode, peopleName }（大屏展示含姓名，员工端走 WS PRIZE_WIN）；
- *  开奖成功后端自动禁用该奖品（prize.enable=false 标识已开完）；重复开奖合法（多份奖品逐个抽，
- *  同一员工多次中奖 winNumber 只保留最后一次），同奖品滚动期重复调用返回 code:1 互斥提示 */
+ *  { prizeCode, prizeName, number, peopleCode, peopleName, round, prizeNum }（2026-12-22 契约更新新增
+ *  round=第几轮 1 起 / prizeNum=剩余份数；大屏展示含姓名，员工端走 WS PRIZE_WIN）；
+ *  多轮开奖语义：每开一次 prizeNum 减 1、减到 0 才自动禁用奖品（enable=false）；同一员工同一奖品不会
+ *  重复中奖（已中奖行不进号码池）；中奖者跨活动禁用（un_activity_people / un_prize_people 置 enable=false）；
+ *  票抽完再调返回 code:1「该奖项已抽完」；同奖品滚动期重复调用返回 code:1 互斥提示 */
 export function beginPrize(prizeCode) {
   return request.post('/admin/prize/begin/prize', null, { params: { prizeCode } })
 }

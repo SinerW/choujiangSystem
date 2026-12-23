@@ -13,6 +13,9 @@ import { markWin } from '@/utils/winRecord'
 //    已开奖未中奖行都归 2 号 /my/history（「抽奖记录」页展示），中奖信息同时有 WS PRIZE_WIN 推送；
 // ② WS 实时：管理端「构建抽奖人数」后逐人定向推 PRIZE_ASSIGN（data 含 activityCode/prizeCode/prizeName/numbers），
 //    同奖品覆盖展示（WebSocketPrompt.md 第 5 节行为 8，以最后一次构建为准）；开奖时中奖者本人另收 PRIZE_WIN。
+//    PRIZE_ASSIGN 先即时更新、再防抖静默重拉一次（loadMyTickets(silent)，以服务端数据为准）；
+//    PRIZE_WIN 不重拉（REST /my 只返回未中奖行，重拉会把中奖卡挤掉）——本页进入会话内庆祝态：
+//    中奖号码红色高亮 + 整页背景红黄绿三色循环闪烁，持续到中奖卡被移出列表为止。
 // 票号不做 storage 缓存（UnPrizePeopleApi.md 注意 6：管理端重复构建会重置票号、旧号作废），每次进页以接口/最新推送为准。
 // WS 无 PRIZE_ASSIGN/PRIZE_WIN 补发（WebSocketPrompt.md 第 6 节），掉线窗口期错过的推送靠顶部「刷新」手动兜底。
 
@@ -24,12 +27,17 @@ const tickets = ref([]) // [{ prizeCode, prizeName, activityCode, activityName, 
 let restLoaded = false // REST 首拉是否完成（完成前收到的 WS 推送先入暂存区，完成后合并，避免被 REST 结果覆盖旧号）
 const wsPending = new Map() // prizeCode → WS 推送 data（restLoaded 前的暂存区；同 prizeCode 后到覆盖先到，即以最后一次构建为准）
 const nameFetched = new Set() // 已反查过名称的活动编码，防重复请求（奖品名行自带无需反查）
+let wsReloadTimer = null // WS 收到新数据后触发重拉的防抖定时器（连续推送合并为一次重拉）
 
 const emptyTip = computed(() => {
   if (notBound.value) return '还未绑定人员身份，请先扫码签到完成绑定'
   if (!openid.value) return '未获取到登录身份，请重新进入小程序'
   return '暂无票号，等待管理员生成抽奖号码'
 })
+
+// 庆祝态开关：任一奖项卡带会话内中奖标记（winNumber）时整页背景红黄绿闪烁。
+// 不设定时器——与列表自洽：手动「刷新」后 /my 不再返回已中奖行、卡被移出，闪烁自然停止
+const hasWin = computed(() => tickets.value.some((t) => t.winNumber))
 
 onLoad((options = {}) => {
   openid.value = decodeURIComponent(options.openid || '')
@@ -42,8 +50,14 @@ onShow(() => {
   ensureOpenidThenLoad()
 })
 
-onHide(() => closeWs())
-onUnload(() => closeWs())
+onHide(() => {
+  clearTimeout(wsReloadTimer)
+  closeWs()
+})
+onUnload(() => {
+  clearTimeout(wsReloadTimer)
+  closeWs()
+})
 
 /** URL 未带 openid（理论上 nav 入口必带）时降级走登录态换取，拿到后再拉票号 */
 async function ensureOpenidThenLoad() {
@@ -53,11 +67,15 @@ async function ensureOpenidThenLoad() {
 
 /** REST 兜底拉票号（UnPrizePeopleApi 1 号）：每个奖项一行，prizeNumber 为「12||5||33」拼接串需 split
  *  （分隔符是两个竖线，过滤空段防空串混入；票号数字排序仅整理展示）；空数组 = 还没构建，不算错误；
- *  openid 未绑定人员时 code=1 msg「人员不存在」，置 notBound 引导先签到（silent 接口不弹 toast，页面自己渲染提示） */
-async function loadMyTickets() {
-  loading.value = true
+ *  openid 未绑定人员时 code=1 msg「人员不存在」，置 notBound 引导先签到（silent 接口不弹 toast，页面自己渲染提示）
+ *  silent=true（WS 触发的静默重拉）不置 loading：列表保持可见、数据无感对齐，避免每次推送都闪「加载中」；
+ *  手动点「刷新」仍走带 loading 的完整刷新 */
+async function loadMyTickets(silent = false) {
+  if (!silent) loading.value = true
   notBound.value = false
   restLoaded = false
+  // 先记下会话内已中奖的卡：/my 只返回未中奖行，静默重拉需要把它们补回（保住庆祝态）
+  const wonBefore = tickets.value.filter((t) => t.winNumber)
   try {
     const rows = (await api.getMyPrizeNumbers(openid.value)) || []
     // 2026-12-22 契约收紧：后端只返回进行中的行（enable=true 且未中奖且所属奖品未抽完 prizeEnable 不为 false），
@@ -75,6 +93,13 @@ async function loadMyTickets() {
           .sort((a, b) => a - b),
         winNumber: ''
       }))
+    // 静默重拉（WS 触发）补回已中奖卡：不补回的话其他奖项的构建推送会把中奖卡挤掉、庆祝中断；
+    // 手动「刷新」（silent=false）不补回——以服务端为准，主动刷新即视为结束庆祝，中奖信息看「抽奖记录」页
+    if (silent) {
+      wonBefore.forEach((w) => {
+        if (!tickets.value.some((t) => t.prizeCode === w.prizeCode)) tickets.value.push(w)
+      })
+    }
   } catch (e) {
     if (e && e.msg && String(e.msg).includes('人员不存在')) {
       notBound.value = true
@@ -91,14 +116,16 @@ async function loadMyTickets() {
   }
 }
 
-/** WS 消息分派两类：
- *  PRIZE_WIN（仅中奖者本人定向推送，无补发）：落 storage 供「抽奖记录」页回放（/my 不返回中奖行），
- *  本页把对应奖项卡转为中奖态（winNumber 红字展示在票号下方）+ success 图标报喜；
+/** WS 消息分派两类，行为分叉：
+ *  PRIZE_WIN（仅中奖者本人定向推送，无补发）：只做会话内庆祝、不重拉——落 storage 供「抽奖记录」页回放
+ *  （/my 不返回中奖行），本页把对应奖项卡转为中奖态（winNumber 红字展示在票号下方）+ success 图标报喜，
+ *  卡带标记后整页背景红黄绿闪烁（hasWin）；一旦重拉中奖卡会被 /my 挤掉，庆祝态全丢，故此分支绝不调 loadMyTickets；
  *  PRIZE_ASSIGN（奖项票号分配推送）：REST 未完成先暂存（完成后由 loadMyTickets 统一合并），
- *  已完成直接 upsert 对应奖项卡 */
+ *  已完成先 upsert 对应奖项卡（即时反馈），随后防抖重拉对齐服务端 */
 function handleWsMessage(msg) {
   if (!msg || !msg.type || !msg.data) return
   if (msg.type === 'PRIZE_WIN' && msg.data.prizeCode) {
+    // 中奖只做会话内庆祝、不重拉：REST /my 只返回未中奖行，重拉会把中奖卡挤掉、高亮与背景闪烁全消失
     markWin(msg.data)
     uni.showToast({ title: '恭喜中奖！', icon: 'success' })
     const row = tickets.value.find((t) => t.prizeCode === msg.data.prizeCode)
@@ -111,19 +138,28 @@ function handleWsMessage(msg) {
     return
   }
   upsertFromWs(msg.data)
+  scheduleWsReload()
+}
+
+/** PRIZE_ASSIGN 专用的兜底重拉（PRIZE_WIN 不走这里——中奖不刷新页面，见 handleWsMessage）：
+ *  300ms 防抖合并连续推送（如逐人构建后的连发推送只重拉一次）；
+ *  重拉期间新到的推送走 wsPending 暂存、完成后统一合并（restLoaded 开关保证不被旧响应覆盖） */
+function scheduleWsReload() {
+  clearTimeout(wsReloadTimer)
+  wsReloadTimer = setTimeout(() => loadMyTickets(true), 300)
 }
 
 /** 按 prizeCode 定位奖项卡 upsert（重复构建后重收推送即覆盖旧号，卡不存在则新增）；
- *  重建 = 重新抽奖语义（接口 8 清空历史中奖），winNumber 一并清掉防旧标记残留 */
+ *  2026-12-22 新契约下已中奖行保留、中奖者不参与重新发号，winNumber 中奖标记保留不清（庆祝态兜底保护） */
 function upsertFromWs(data) {
+  const row = tickets.value.find((t) => t.prizeCode === data.prizeCode)
   const patch = {
     prizeCode: data.prizeCode,
     prizeName: data.prizeName || '',
     activityCode: data.activityCode || '',
     numbers: (data.numbers || []).slice().sort((a, b) => a - b),
-    winNumber: ''
+    winNumber: row && row.winNumber ? row.winNumber : ''
   }
-  const row = tickets.value.find((t) => t.prizeCode === data.prizeCode)
   if (row) Object.assign(row, patch)
   else tickets.value.push(patch)
   resolveNames()
@@ -149,7 +185,7 @@ async function resolveNames() {
 </script>
 
 <template>
-  <view class="lottery">
+  <view class="lottery" :class="{ 'lottery--win-flash': hasWin }">
     <view class="lottery__header">
       <view class="lottery__title">我的抽奖票号</view>
       <!-- 手动刷新：WS 无 PRIZE_ASSIGN 补发，掉线窗口期错过的推送靠它兜底（UnPrizePeopleApi 注意 6：以接口/最新推送为准） -->
@@ -291,5 +327,18 @@ async function resolveNames() {
     font-weight: 700; // 加粗
     font-size: 34rpx; // 放大两个字号（26rpx → 30 → 34）
   }
+
+  // 中奖庆祝态（hasWin：任一卡带会话内 winNumber）：整页背景红黄绿三色循环闪烁；
+  // 手动「刷新」后中奖卡被 /my 移出、hasWin 变 false，类名随之摘除闪烁停止
+  &--win-flash {
+    animation: lottery-win-flash 1.2s infinite;
+  }
+}
+
+// 三色硬切关键帧（关键帧内成对百分比锁色，色块间不做渐变过渡才有「闪烁」感）：红 → 黄 → 绿，单周期 1.2s
+@keyframes lottery-win-flash {
+  0%, 32% { background-color: #e54d42; }
+  33%, 65% { background-color: #ffd86e; }
+  66%, 100% { background-color: #67c23a; }
 }
 </style>

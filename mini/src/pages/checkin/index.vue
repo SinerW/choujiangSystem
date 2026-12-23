@@ -36,14 +36,14 @@ onLoad((options) => {
   checkAlreadySigned()
 })
 
-/** 进页自检（48 号，⚠️ 待后端开发）：openid + token 传后端查该人员在本活动是否已签到；
+/** 进页自检（UnActivityPeopleApi 12 号 checkSign，2026-12-22 起只凭 openid 查、body 不再收 token）：
  *  已签到 → 跳功能导航页（携带 openId/peopleCode），本页不再展示「签到」按钮（避免重复核销报「该人员已签到」错）；
- *  未签到 / 查询失败（含接口未就绪）→ 静默忽略，照常展示「签到」按钮 */
+ *  未签到 / 查询失败 → 静默忽略，照常展示「签到」按钮（无 token 时本页本就无从核销，仍拦在自检前） */
 async function checkAlreadySigned() {
   const openid = await fetchOpenid()
   if (!token.value || !openid) return
   try {
-    const res = await api.checkSign(token.value, openid)
+    const res = await api.checkSign(openid)
     if (res && res.signed) {
       peopleCode.value = res.peopleCode;
       toLink({ peopleCode: res.peopleCode || '', openId: openid })

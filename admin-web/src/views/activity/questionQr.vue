@@ -16,7 +16,8 @@
 <!--          <div class="muted">真机测试：手机微信扫上方小程序码即拉起小程序问卷页（无需再配置公众平台「扫普通链接二维码」URL 规则）；联调时版本选「体验版/开发版」并确保微信公众平台已上传对应版本（体验版需把测试微信加入权限），正式版需已发布上线；详见 mini/README.md</div>-->
 <!--        </div>-->
 <!--      </el-card>-->
-      <!-- 投票结果卡：跟随上方所选问卷活动，逐题调 52 号取「各名次得票最多员工」（口径后端算，行数 = rankCount；0 票名次虚位，前三名立柱领奖台、第 4 名起文字列表） -->
+      <!-- 投票结果卡：跟随上方所选问卷活动，逐题调 52 号取「各名次获胜员工」（口径后端算；并列制——同名次可多人共同当选，按 rank 分组渲染；
+           0 票名次虚位，前三名次立柱领奖台、第 4 名次起文字列表） -->
       <el-card shadow="never" class="vote-card">
         <template #header>
           <div class="vote-header">
@@ -96,30 +97,36 @@
         <template v-else>
           <div v-for="q in voteResults" :key="q.problemCode" class="vote-question">
             <div class="vote-question__title">{{ q.problemName }}</div>
-            <!-- 领奖台：前三名立柱（金/银/铜，柱上放人名+票数、柱身放名次），0 票名次虚位柱虚化 -->
+            <!-- 领奖台：前三名次立柱（金/银/铜，柱上放人名+票数、柱身放名次；并列制同名次多人竖排展示），0 票名次虚位柱虚化 -->
             <div v-if="!q.podium.pedestals.length" class="empty-tip">暂无得票数据</div>
             <div v-else class="podium">
               <div
                   v-for="p in q.podium.pedestals"
                   :key="p.rank"
                   class="podium__col"
-                  :class="[`podium__col--${p.rank}`, { 'podium__col--empty': !p.peopleCode }]"
+                  :class="[`podium__col--${p.rank}`, { 'podium__col--empty': p.empty }]"
               >
                 <div class="podium__info">
-                  <div class="podium__name" :title="p.name">{{ p.name }}</div>
+                  <template v-if="p.empty">
+                    <div class="podium__name">虚位</div>
+                  </template>
+                  <template v-else>
+                    <!-- 并列当选者每人一行（各自省略号兜底长名），姓名经 peopleMap 已拼接 -->
+                    <div v-for="(n, ni) in p.names" :key="ni" class="podium__name" :title="n">{{ n }}</div>
+                  </template>
                   <div class="podium__count">{{ p.count }} 票</div>
                 </div>
                 <div class="podium__pillar">{{ p.rank }}</div>
               </div>
             </div>
-            <!-- 第 4 名起立柱放不下，以文字行接续 -->
+            <!-- 第 4 名次起立柱放不下，以文字行接续（并列者顿号连接） -->
             <div v-if="q.podium.rest.length" class="podium-rest">
               <span v-for="p in q.podium.rest" :key="p.rank" class="podium-rest__item">
-                第 {{ p.rank }} 名：{{ p.name }}（{{ p.count }} 票）
+                第 {{ p.rank }} 名：{{ p.empty ? '虚位' : p.names.join('、') }}（{{ p.count }} 票）
               </span>
             </div>
           </div>
-          <div class="muted vote-note">统计口径：后端实时计算（投票进行中也可调用）——每个名次取得票最多者，前一名次获胜者不再参与后续名次评选（每人最多占一个名次），同票按员工编码字典序取先；某名次全员 0 票时该名次虚位（不给 0 票的人「发奖」）</div>
+          <div class="muted vote-note">统计口径：后端实时计算（投票进行中也可调用）——每个名次取得票最高者，同票并列共同当选（同柱/同行展示多人，按员工编码字典序排列），并列当选者后续名次不再参选（每人最多占一个名次）；某名次剩余候选全员 0 票时该名次虚位（不给 0 票的人「发奖」）</div>
         </template>
       </el-card>
     </div>
@@ -309,10 +316,12 @@ async function loadProblems() {
   }
 }
 
-// ==================== 投票结果（38 号查题目 + 52 号查「各名次得票最多员工」，口径后端算） ====================
+// ==================== 投票结果（38 号查题目 + 52 号查「各名次获胜员工」，口径后端算） ====================
 // 2026-12-20 起数据源由 47 号答卷前端聚合改为 52 号 count/console（UnActivityProblemApi.md 接口 10，每题一调）：
-// 后端口径——前一名次获胜者后续名次不再参选（每人最多占一个名次）、同票按 peopleCode 字典序取先、
-// 某名次全员 0 票时该名次 peopleCode=null（不给 0 票的人「发奖」）；数据源优先落库（题目禁用时生成），
+// 后端口径（2026-12-23 契约改为并列制，旧「同票按 peopleCode 字典序取唯一」作废）——某名次得票并列最高的
+// 所有员工共同当选，winners 里同名次返回多条（rank 重复、votes 相同，组内按员工编码字典序），前端按 rank
+// 分组渲染；并列当选者（含并列）后续名次不再参选（每人最多占一个名次）；某名次剩余候选全员 0 票时该名次
+// peopleCode=null（不给 0 票的人「发奖」，占位保持每名次至少一条）；数据源优先落库（题目禁用时生成），
 // 未落库实时计算不写库，投票进行中调用也正确。原 47 号 + aggregateVotes 前端聚合作废；
 // 参与人数（answerPeople 去重）随 47 号一起停用——52 号不返回该值，47 号就绪后可恢复
 const peoplePool = ref([]) // 全量人员池（投票结果按 peopleCode 拼接姓名）
@@ -322,16 +331,33 @@ const peopleMap = computed(() => new Map(peoplePool.value.map((p) => [p.peopleCo
 
 const voteLoading = ref(false)
 // 每题一组 { problemCode, problemName, podium }；podium = buildPodium 产物：
-// pedestals 为上台的前三名行（展示顺序 亚-冠-季），rest 为第 4 名起的文字列表行
+// pedestals 为上台的前三名次组（展示顺序 亚-冠-季，同名次并列者竖排），rest 为第 4 名次起的文字列表行
 const voteResults = ref([])
 
-/** 行数据 → 领奖台数据：按名次升序，前三名上台（不足三名按现有名次布局：2 人=亚-冠、1 人=冠居中），
- *  第 4 名起并入 rest 以文字展示（立柱放不下）；rows 已是 52 号 winners 顺序，仍排序兜底 */
+/** winners 行（并列制：同名次可多条，rank 重复、votes 相同）→ 按名次分组 → 领奖台数据：
+ *  每个名次一组（names 为组内并列当选者姓名数组、empty=true 表示该名次无人获奖虚位），
+ *  前三名次上台（不足三名按现有名次布局：2 组=亚-冠、1 组=冠居中），第 4 名次起并入 rest 以文字展示
+ *  （立柱放不下）。按「名次」而非「行」切片——并列会让同名次占多行，按行切会把后续名次挤出领奖台；
+ *  rows 已是 52 号 winners 顺序，仍按 rank 排序兜底，组内保持后端给的字典序 */
 function buildPodium(rows) {
-  const sorted = [...rows].sort((a, b) => a.rank - b.rank)
-  const top = sorted.slice(0, 3)
+  const byRank = new Map()
+  const groups = []
+  for (const r of rows) {
+    let g = byRank.get(r.rank)
+    if (!g) {
+      g = { rank: r.rank, names: [], count: r.count || 0, empty: true }
+      byRank.set(r.rank, g)
+      groups.push(g)
+    }
+    if (r.peopleCode) {
+      g.names.push(r.name)
+      g.empty = false
+    }
+  }
+  groups.sort((a, b) => a.rank - b.rank)
+  const top = groups.slice(0, 3)
   const order = top.length >= 3 ? [1, 0, 2] : top.length === 2 ? [1, 0] : [0]
-  return { pedestals: order.map((i) => top[i]), rest: sorted.slice(3) }
+  return { pedestals: order.map((i) => top[i]), rest: groups.slice(3) }
 }
 
 /** 按上方所选问卷活动拉题目（38 号）后逐题调 52 号取得票结果（「刷新」按钮复用；清空活动时清空结果） */

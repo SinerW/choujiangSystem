@@ -1,10 +1,14 @@
 <template>
   <div class="console">
     <div class="main">
-      <!-- ===== 抽奖活动列表（仅 activityType=2；活动在「活动管理」页新增/编辑，本页只做名单与奖项配置入口） ===== -->
+      <!-- ===== 抽奖活动列表（仅 activityType=2；本页新增/编辑抽奖活动 + 名单与奖项配置，删除仍在「活动管理」页） ===== -->
       <el-card shadow="never">
         <template #header>
-          <span>抽奖活动（仅展示「抽奖活动」类型；点「人员配置」维护抽奖名单，点「奖项配置」维护该活动的唯一奖项）</span>
+          <div class="card-head">
+            <span>抽奖活动（仅展示「抽奖活动」类型；点「人员配置」维护抽奖名单，点「奖项配置」维护该活动的唯一奖项）</span>
+            <!-- 本页只允许新增抽奖活动（activityType 固定 2，不开放类型选择）；抽屉与签到活动页同一套 -->
+            <el-button type="primary" size="small" @click="handleAdd">新增活动</el-button>
+          </div>
         </template>
 
         <el-table :data="activities" border size="small">
@@ -35,18 +39,46 @@
               <div>{{ fmtTime(row.endTime) || '—' }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="160">
+          <el-table-column label="操作" width="200">
             <template #default="{ row }">
+              <el-button link type="primary" size="small" @click="handleEdit(row)">编辑</el-button>
               <el-button link type="warning" size="small" @click="handleOpenMemberDrawer(row)">人员配置</el-button>
               <el-button link type="primary" size="small" @click="handleOpenAwardDrawer(row)">奖项配置</el-button>
             </template>
           </el-table-column>
         </el-table>
-        <div class="muted mt10">
-          业务占位：开启抽奖 / 开奖控制待后端抽奖模块契约定稿后接入（原 mock 轮次控制已下线）；奖项配置已接真实接口（从奖品池选一个奖品绑到本活动，保存调奖品 update 接口写 activityCode），奖品本体在「奖品管理」页维护
-        </div>
       </el-card>
     </div>
+
+    <!-- ===== 新增/编辑活动抽屉（同一抽屉按 editForm.id 区分，表单与签到活动页一致；activityType 固定 2，本页仅抽奖活动） ===== -->
+    <el-drawer v-model="editDrawerVisible" :title="editForm.activityName ? '编辑活动' : '新增活动'" size="480px">
+      <el-form label-width="100px">
+        <el-form-item label="活动名称">
+          <el-input v-model="editForm.activityName" placeholder="必填" maxlength="30" />
+        </el-form-item>
+        <el-form-item label="是否自动">
+          <!-- auto：true=自动（活动按起止时间自动生效），false=手动（不关联时间） -->
+          <el-radio-group v-model="editForm.auto">
+            <el-radio :value="true">自动</el-radio>
+            <el-radio :value="false">手动</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <!-- 时间格式：后端约定 ISO 带 T，选择器内用空格格式，保存时做边界转换；仅自动模式显示/填写 -->
+        <el-form-item v-if="editForm.auto" label="活动开始时间">
+          <el-date-picker v-model="editForm.beginTime" type="datetime" placeholder="选择开始时间" value-format="YYYY-MM-DD HH:mm:ss" class="w-full" />
+        </el-form-item>
+        <el-form-item v-if="editForm.auto" label="活动结束时间">
+          <el-date-picker v-model="editForm.endTime" type="datetime" placeholder="选择结束时间" value-format="YYYY-MM-DD HH:mm:ss" class="w-full" />
+        </el-form-item>
+        <el-form-item label="是否生效">
+          <el-switch v-model="editForm.enable" active-text="生效" inactive-text="未生效" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="editDrawerVisible = false">取消</el-button>
+        <el-button type="primary" @click="handleSaveActivity">保存</el-button>
+      </template>
+    </el-drawer>
 
     <!-- ===== 人员配置抽屉：抽奖名单走活动人员关联（un_activity_people），签到状态即抽奖候选（与人员签到页同一套交互） ===== -->
     <el-drawer
@@ -166,13 +198,13 @@ import { ref, computed, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import {
-  getActivities, getActivityMembers, addActivityMember, removeActivityMember, getPeople,
+  getActivities, saveActivity, getActivityMembers, addActivityMember, removeActivityMember, getPeople,
   getPrizes, bindPrizeActivity
 } from '../../api'
 import { peopleTypeLabel, peopleTypeTag, peopleComLabel } from '../../utils/peopleEnums'
 
 // ==================== 抽奖活动列表（activityType=2；数据同活动管理页，本页只过滤展示） ====================
-const activities = ref([]) // 仅抽奖活动（activityType === 2）；新增/编辑/删除在「活动管理」页完成
+const activities = ref([]) // 仅抽奖活动（activityType === 2）；本页可直接新增/编辑，删除仍在「活动管理」页
 
 /** ISO 时间（2026-12-20T18:00:00）→ 展示（2026-12-20 18:00:00），空值由调用处兜底「—」 */
 function fmtTime(t) {
@@ -189,6 +221,60 @@ async function loadData() {
 }
 
 onMounted(loadData)
+
+// ==================== 新增/编辑抽奖活动（走 /api/admin/activity，api 层按 id 分流新增/24 号部分更新；activityType 固定 2） ====================
+const editDrawerVisible = ref(false)
+const editForm = ref({ id: null, activityName: '', auto: true, beginTime: '', endTime: '', enable: true })
+
+function handleAdd() {
+  editForm.value = { id: null, activityName: '', auto: true, beginTime: '', endTime: '', enable: true }
+  editDrawerVisible.value = true
+}
+
+/** 编辑回显：Activity 行不带 auto 字段，按起止时间是否有值推断（手动活动无时间、自动活动有时间）；
+ *  ISO 带 T 转「YYYY-MM-DD HH:mm:ss」匹配选择器 value-format（保存时再转回 ISO） */
+function handleEdit(row) {
+  editForm.value = {
+    id: row.id,
+    activityName: row.activityName || '',
+    auto: !!(row.beginTime || row.endTime),
+    beginTime: row.beginTime ? String(row.beginTime).replace('T', ' ') : '',
+    endTime: row.endTime ? String(row.endTime).replace('T', ' ') : '',
+    enable: !!row.enable
+  }
+  editDrawerVisible.value = true
+}
+
+async function handleSaveActivity() {
+  const f = editForm.value
+  if (!f.activityName || !f.activityName.trim()) { ElMessage.warning('请输入活动名称'); return }
+  // 仅自动模式关联起止时间（必填、结束晚于开始）；手动模式不填不校验
+  if (f.auto) {
+    if (!f.beginTime) { ElMessage.warning('请选择活动开始时间'); return }
+    if (!f.endTime) { ElMessage.warning('请选择活动结束时间'); return }
+    if (f.beginTime >= f.endTime) { ElMessage.warning('结束时间须晚于开始时间'); return }
+  }
+  try {
+    // 时间转 ISO 带 T；activityCode 留空由后端生成（前缀 ACT）
+    // auto=false（手动）时起止时间不传（undefined 不序列化）——新增避免残留误选时间；编辑为部分更新即不变更
+    const payload = {
+      activityName: f.activityName.trim(),
+      auto: f.auto,
+      beginTime: f.auto && f.beginTime ? f.beginTime.replace(' ', 'T') : undefined,
+      endTime: f.auto && f.endTime ? f.endTime.replace(' ', 'T') : undefined,
+      enable: f.enable
+    }
+    // 编辑走 24 号 /update 部分更新（api 层按 id 分流）：不传 activityType/activityCode——活动类型与编码均不允许变更
+    if (f.id) payload.id = f.id
+    else payload.activityType = 2 // 新增写死抽奖活动（本页仅维护抽奖活动）
+    await saveActivity(payload)
+    editDrawerVisible.value = false
+    await loadData()
+    ElMessage.success('保存成功')
+  } catch (e) {
+    ElMessage.error(e.message || '保存失败')
+  }
+}
 
 // ==================== 人员配置抽屉（抽奖名单 = un_activity_people 活动人员关联，与人员签到页同一套交互） ====================
 const memberDrawerVisible = ref(false)
@@ -357,6 +443,11 @@ async function handleSaveAward() {
   max-width: 960px;
   margin: 16px auto;
   padding: 0 16px;
+}
+.card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
 }
 .mt10 { margin-top: 10px; }
 .mt16 { margin-top: 16px; }
