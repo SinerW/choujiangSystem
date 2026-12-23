@@ -43,12 +43,15 @@
  * | POST   | /api/admin/prize/bind                  | 绑定活动（prizeCode/activityCode 走 query；同奖品同活动幂等；冲突报占用活动） |
  */
 import request from '../utils/request'
-import { isMock } from '../utils/ws'
 import { parsePeopleImport } from '../utils/peopleEnums'
 import * as mock from '../utils/mock'
 
+/** 登录：后端未实现登录功能（2026-12-23 起固定走本地假登录 mock.mockLogin，与 VITE_USE_MOCK 解耦——
+ *  生产构建 mock 开关是关闭的，解耦才能进系统；也不能借 VITE_USE_MOCK 开登录，那会把 WebSocket 一并切成模拟模式）。
+ *  账号 admin / admin123 由 mock.js 校验，token 为本地假值（request 层照常带 Authorization，后端鉴权暂不校验）。
+ *  后端登录就绪后切回：return request.post('/auth/login', data) */
 export function login(data) {
-  return isMock() ? mock.mockLogin(data) : request.post('/auth/login', data)
+  return mock.mockLogin(data)
 }
 
 // ==================== 人员管理（✅ 已接真实后端，无 mock；契约见 D:\workdoc\产品设计\抽奖系统\后端接口\PeopleApi.md） ====================

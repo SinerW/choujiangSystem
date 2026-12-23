@@ -34,9 +34,9 @@ request.interceptors.response.use(
   },
   (error) => {
     if (error.response && error.response.status === 401) {
-      // 登录态失效：清 token 回登录页
+      // 登录态失效：清 token 回登录页（子路径部署：BASE_URL=/lottery/，拼 login = /lottery/login）
       sessionStorage.removeItem('token')
-      window.location.href = '/login'
+      window.location.href = import.meta.env.BASE_URL + 'login'
     } else {
       ElMessage.error(error.message || '网络异常，请检查后端服务')
     }

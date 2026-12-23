@@ -82,7 +82,9 @@ const routes = [
 ]
 
 const router = createRouter({
-  history: createWebHistory(),
+  // history 模式须感知部署子路径（vite.config.js base=/lottery/）：
+  // 匹配时自动剥离前缀，/lottery/login 直达/刷新才不 404；router.resolve(...).href 也随之自动带前缀
+  history: createWebHistory(import.meta.env.BASE_URL),
   routes
 })
 

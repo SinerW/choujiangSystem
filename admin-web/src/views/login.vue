@@ -19,7 +19,7 @@
         </el-form-item>
         <el-button type="primary" class="login-btn" :loading="loading" @click="handleLogin">登 录</el-button>
       </el-form>
-      <div v-if="useMock" class="mock-tip">⚠️ 当前为 mock 离线演示模式（账号 admin / admin123）</div>
+      <div class="mock-tip">演示登录：账号 admin / admin123（登录暂未接后端，仅本地校验）</div>
     </el-card>
   </div>
 </template>
@@ -32,9 +32,8 @@ import { User, Lock } from '@element-plus/icons-vue'
 import { login } from '../api'
 import { connectWs } from '../utils/ws'
 
-// 离线演示开关：mock 模式预填演示账号，方便快速进入
-const useMock = import.meta.env.VITE_USE_MOCK === 'true'
-const form = ref({ username: 'admin', password: useMock ? 'admin123' : '' })
+// 后端未实现登录：固定本地假登录（api/index.js login 注释），账号密码写死预填方便直接进入
+const form = ref({ username: 'admin', password: 'admin123' })
 const loading = ref(false)
 const router = useRouter()
 
