@@ -88,7 +88,7 @@
     >
       <template v-if="memberActivity">
         <div class="drawer-stat">
-          本活动已配置 <b>{{ members.length }}</b> 人，已签到 <b>{{ checkedCount }}</b> 人；在下方员工池勾选后点「添加所选」加入活动
+          本活动已配置 <b>{{ members.length }}</b> 人，已中出 <b>{{ winCount }}</b> 人；在下方员工池勾选后点「添加所选」加入活动
         </div>
 
         <el-table :data="memberRows" border size="small" max-height="260" class="mt10">
@@ -99,11 +99,13 @@
           <el-table-column prop="openId" label="openId" min-width="180" show-overflow-tooltip>
             <template #default="{ row }">{{ row.openId || '—' }}</template>
           </el-table-column>
-          <el-table-column label="是否签到" width="90" align="center">
+          <!-- 中奖奖项（替代原「是否签到」列）：中奖后的人员跨活动禁用不再参与后续抽奖（PrizeApi.md 接口 9），
+               标记其已中奖项便于现场解释「为什么TA不参抽」；未中奖显示「—」。数据来自 54 号接口（⚠️ 待后端开发，
+               就绪前该列恒为「—」） -->
+          <el-table-column label="中奖奖项" width="120" align="center">
             <template #default="{ row }">
-              <el-tag size="small" :type="row.checkIn ? 'success' : 'info'" effect="plain">
-                {{ row.checkIn ? '已签到' : '未签到' }}
-              </el-tag>
+              <el-tag v-if="row.winPrizeName" size="small" type="warning" effect="light">{{ row.winPrizeName }}</el-tag>
+              <span v-else class="muted">—</span>
             </template>
           </el-table-column>
           <el-table-column label="操作" width="70">
@@ -147,7 +149,7 @@
             添加所选（{{ poolSelection.length }}）
           </el-button>
         </div>
-        <div class="muted mt10">签到人员即抽奖候选；名单与人员签到页同一套数据（un_activity_people），按 activityCode 隔离互不影响</div>
+        <div class="muted mt10">中奖后的人员不再参与后续抽奖（跨活动禁用，奖项列可见）；名单与人员签到页同一套数据（un_activity_people），按 activityCode 隔离互不影响</div>
       </template>
     </el-drawer>
 
@@ -199,7 +201,7 @@ import { ElMessage } from 'element-plus'
 import { Search } from '@element-plus/icons-vue'
 import {
   getActivities, saveActivity, getActivityMembers, addActivityMember, removeActivityMember, getPeople,
-  getPrizes, bindPrizeActivity
+  getPrizes, bindPrizeActivity, getUnPrizePeopleByActivity
 } from '../../api'
 import { peopleTypeLabel, peopleTypeTag, peopleComLabel } from '../../utils/peopleEnums'
 
@@ -279,7 +281,8 @@ async function handleSaveActivity() {
 // ==================== 人员配置抽屉（抽奖名单 = un_activity_people 活动人员关联，与人员签到页同一套交互） ====================
 const memberDrawerVisible = ref(false)
 const memberActivity = ref(null)
-const members = ref([]) // 该活动的人员关联记录（只存 peopleCode / sign，展示字段靠人员池拼接）
+const members = ref([]) // 该活动的人员关联记录（只存 peopleCode，展示字段靠人员池拼接）
+const winRows = ref([]) // 本活动的中奖记录（un_prize_people 中奖行，54 号接口 ⚠️ 待后端开发；winNumber 非空才入列）
 const poolTableRef = ref(null)
 const peoplePool = ref([]) // 全局员工池（复用员工管理 getPeople 接口）
 const poolLoaded = ref(false)
@@ -289,7 +292,17 @@ const poolSelection = ref([])
 /** 人员池 peopleCode → 人员对象（拼接关联记录的展示字段用） */
 const peopleMap = computed(() => new Map(peoplePool.value.map((p) => [p.peopleCode, p])))
 
-/** 关联记录 + 人员池拼接出展示行（含签到状态）；人员已被删除时兜底显示员工编码 */
+/** peopleCode → 中奖奖项名（同一人多奖项顿号拼接；仅消费 winNumber 非空的中奖行） */
+const winMap = computed(() => {
+  const map = {}
+  for (const r of winRows.value) {
+    const name = r.prizeName || '未命名奖项'
+    map[r.peopleCode] = map[r.peopleCode] ? `${map[r.peopleCode]}、${name}` : name
+  }
+  return map
+})
+
+/** 关联记录 + 人员池拼接出展示行（含中奖奖项）；人员已被删除时兜底显示员工编码 */
 const memberRows = computed(() =>
   members.value.map((rec) => {
     const p = peopleMap.value.get(rec.peopleCode)
@@ -298,12 +311,12 @@ const memberRows = computed(() =>
       name: (p && p.peopleName) || rec.peopleCode,
       department: p ? peopleComLabel(p.peopleCom) : '',
       openId: (p && p.peopleOpenId) || '',
-      checkIn: !!rec.sign // 后端字段名为 sign
+      winPrizeName: winMap.value[rec.peopleCode] || '' // 中奖奖项名，空串=未中奖（列内展示「—」）
     }
   })
 )
 
-const checkedCount = computed(() => memberRows.value.filter((m) => m.checkIn).length)
+const winCount = computed(() => memberRows.value.filter((m) => m.winPrizeName).length)
 
 /** 已关联人员的编码集合（员工池中已在名单的行禁止勾选；后端约束 activityCode + peopleCode 组合唯一） */
 const memberCodeSet = computed(() => new Set(members.value.map((m) => m.peopleCode)))
@@ -322,6 +335,12 @@ async function handleOpenMemberDrawer(row) {
   memberDrawerVisible.value = true
   poolKeyword.value = ''
   poolSelection.value = []
+  winRows.value = [] // 清上一活动的中奖记录，防闪烁旧数据
+  // 中奖记录独立拉取（54 号 ⚠️ 待后端开发，fire-and-forget）：单独 catch 保证其失败（接口就绪前必失败）
+  // 不拖垮成员列表渲染——就绪前中奖列恒显示「—」，仅多弹一条统一错误提示
+  getUnPrizePeopleByActivity(row.activityCode)
+    .then((rows) => { winRows.value = (rows || []).filter((r) => r.winNumber != null) })
+    .catch(() => { /* 已统一弹错；接口就绪前该列恒为「—」 */ })
   try {
     // 员工池只在首次打开时拉取，后续复用缓存；关联记录按活动编码查询（无记录返回 []）
     const tasks = [getActivityMembers(row.activityCode)]

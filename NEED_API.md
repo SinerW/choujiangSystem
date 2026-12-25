@@ -4,7 +4,7 @@
 > 后端（Spring Boot 2.7.x，端口 8080）按此实现后，前端把 mock 开关改为 false 即可无缝联调。
 > 文中「管理端」= admin-web（Vue 3），「小程序端」= miniprogram（微信原生）。
 >
-> **合计：REST 47 个 + WebSocket 端点 1 个。**
+> **合计：REST 48 个 + WebSocket 端点 1 个。**
 
 ## 1. 全局约定
 
@@ -74,7 +74,7 @@
 >
 > 人员二维码：前端 `qrcode` 库本地生成（占位内容「绑定/签到链接 + openId」）；微信原生小程序码后端已统一提供——**46 号** `/api/build/qrCode`（透传微信 getwxacodeunlimit，契约见 CommonApi.md 第 2 节，表格见 3.4 节），签到、问卷场景已接入，人员绑定等其余场景需要时直接复用。
 
-### 3.4 活动管理 + 活动人员关联（13 个，21~29 号 ✅ / 43~44 号 ✅ / 46 号 ✅ / 48 号 ⚠️ 待后端开发 · 全 POST · 基础路径 `/api/admin/activity`、`/api/admin/unActivityPeople`、`/api/build`）
+### 3.4 活动管理 + 活动人员关联（14 个，21~29 号 ✅ / 43~44 号 ✅ / 46 号 ✅ / 48~49 号、54 号 ⚠️ 待后端开发 · 全 POST · 基础路径 `/api/admin/activity`、`/api/admin/unActivityPeople`、`/api/admin/unPrizePeople`、`/api/build`）
 
 > 契约来源：`choujiangDemo/docs/ActivityApi.md`、`choujiangDemo/docs/UnActivityPeopleApi.md`。约定：**全部 POST**（参数不进 URL、PUT/DELETE 不经网关）；鉴权暂不校验；错误字段名为 `msg`；`enable`/`sign` 为 JSON 布尔值（非 0/1）；时间字段 ISO 格式带 `T`（前端展示自行转空格）；活动 1 — N 人员，人员从员工池（15 号）按 peopleCode 勾选加入。
 
@@ -94,6 +94,7 @@
 | 46 | POST | `/api/build/qrCode` | 任意 map，**整体透传微信 getwxacodeunlimit**：`scene`（**微信必填**，≤32 个可见字符）/ `page`（扫码落地页路径）/ `env_version`（release/trial/develop）/ `width`（280~1280，默认 430）/ `check_path` 等微信原生参数均可直接传 | base64 PNG 字符串 | **生成微信小程序码**（✅ 后端已就绪，契约见 CommonApi.md 第 2 节；access_token 后端缓存约 1 小时，前端不要直连微信）：返回 data 为图片 base64，前端拼 `data:image/png;base64,` 直接展示；scene 业务参数自拼自解（扫码后小程序从 `options.scene` 取回，记得 decodeURIComponent）；⚠️ 2026-12-18 联调实测：微信侧失败（如 41030 目标版本无该页面）时后端同样按 code=0 返回，data 为错误 JSON 的 base64，照图片渲染会显示破图——需先在公众平台上传对应版本再出码；**联调必传 `env_version: "trial"`**（页面未发正式版时默认 release 报 page 不存在，正式发布后可去掉） |
 | 48 | POST | `/api/admin/unActivityPeople/checkSign` | `{ token, openid }`（token = 扫码所得签到 token，后端由此定位活动与人员；openid = 13 号换取的登录态，兜底核对身份） | `{ signed, peopleCode, activityCode }` | **查询人员在本活动是否已签到**（⚠️ **待后端开发**；小程序签到页进页自检用）：已签到返回 `signed=true` + 人员/活动编码，小程序端直接跳功能导航页（`pages/nav/index`），不再展示「签到」按钮（避免重复核销报「该人员已签到」错）；未签到 `signed=false`；查询失败/接口未就绪时小程序端静默降级为正常签到流程，不阻塞 |
 | 49 | POST | `/api/admin/unActivityPeople/checkSignByOpenid` | `{ openid }`（13 号换取的登录态 openid） | `{ signed, peopleCode, activityCode }` | **按 openId 查人员在当前普通活动是否已签到**（⚠️ **待后端开发**；功能导航页 `pages/nav/index` 进页自检用——手上只有登录态 openid 没有扫码 token，区别于 48 号）：后端定位当前普通活动（activityType=0 中 id 最大即最新创建的一条；无普通活动按无活动处理），按 peopleOpenId=openid 找人员并查其关联记录（27 号同款 un_activity_people 表）sign 字段——已签到返回 `signed=true` + peopleCode/activityCode（导航页留守并补齐 peopleCode）；未签到/不在活动/无普通活动 `signed=false`（导航页自动转签到页）；查询异常走统一错误格式，小程序端降级处理不阻塞；**enable 过滤口径待定**（peopleSign.vue 已支持一键关闭活动，2026-12-20——活动关闭后本查询如何表现需与后端对齐，建议限定 enable=true，否则关闭后已签用户会被小程序端转去签到页） |
+| 54 | POST | `/api/admin/unPrizePeople/activity/{code}` | — | `[{ ...UnPrizePeople, prizeName, prizeNum, prizeEnable }]`（UnPrizePeopleDetail 联表结构，字段见 UnPrizePeopleApi.md 数据模型） | **按活动查票号分配/中奖记录**（⚠️ **待后端开发**；查 un_prize_people 表，联表 prize，与 27 号「按活动查关联记录」同构）：console.vue「人员配置」抽屉消费——前端只取 `winNumber` 非 null 的**中奖行**，按 peopleCode 把中奖奖项（prizeName）标记到成员列表（中奖后人员跨活动禁用不再参与后续抽奖，见 PrizeApi.md 接口 9 的「中奖者跨活动禁用」）；同一人可能多行（每奖项一行）；无记录返回空数组 `[]` 不算错误；**接口就绪前管理端该列恒显示「—」（前端已做失败降级）** |
 
 > 人员签到二维码（`admin-web/src/views/people/peopleSignQr.vue`，**2026-12-17 方案切换为小程序码**）：调 43 号签发 token 后，再调 **46 号** `/api/build/qrCode`（`scene` = 裸 token（微信 scene 上限 32 可见字符，「token=xxx」形式会超长）、`page` = `pages/checkin/index`、`env_version` 页面上可选 体验版/开发版/正式版，默认 trial）生成**微信小程序码**（base64 PNG 直接展示），带 mm:ss 失效倒计时与「重新生成」按钮，过期后重新签发即可；员工扫码**直接拉起小程序签到页**（无需再配置公众平台「扫普通链接二维码」URL 规则），从 `options.scene` 解析 token 点「签到」调 44 号核销（体验版/开发版联调需在公众平台上传对应版本并加入测试权限，见 `mini/README.md`；`peopleSign.vue` 弹窗二维码仍为旧占位格式，后续统一时再同步）。
 >

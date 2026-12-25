@@ -331,16 +331,29 @@ export function buildPrizeNumber(activityCode, prizeCode) {
   return request.post('/admin/prize/build/prizeNumber', null, { params: { activityCode, prizeCode } })
 }
 
-/** 开奖（✅ 后端已就绪，契约见 choujiangDemo/docs/PrizeApi.md 接口 9）：slotMachine.vue「开始」用——
- *  号码池 = 该奖品全部启用分配行，服务端随机滚动约 3 秒定中奖票号（接口同步阻塞约 3 秒，
- *  request 全局 timeout 10s 满足文档 ≥5s 建议）；prizeCode 走 URL query；返回 data 为中奖信息
- *  { prizeCode, prizeName, number, peopleCode, peopleName, round, prizeNum }（2026-12-22 契约更新新增
- *  round=第几轮 1 起 / prizeNum=剩余份数；大屏展示含姓名，员工端走 WS PRIZE_WIN）；
- *  多轮开奖语义：每开一次 prizeNum 减 1、减到 0 才自动禁用奖品（enable=false）；同一员工同一奖品不会
- *  重复中奖（已中奖行不进号码池）；中奖者跨活动禁用（un_activity_people / un_prize_people 置 enable=false）；
- *  票抽完再调返回 code:1「该奖项已抽完」；同奖品滚动期重复调用返回 code:1 互斥提示 */
-export function beginPrize(prizeCode) {
-  return request.post('/admin/prize/begin/prize', null, { params: { prizeCode } })
+/** 开奖（✅ 后端已就绪，契约见 choujiangDemo/docs/PrizeApi.md 接口 9，2026-12-24 契约更新）：slotMachine.vue「开始」用——
+ *  一次调用抽完整个奖项：prizeNum 有几份就逐轮抽几轮（每轮服务端随机滚动 3 秒定中奖票号，
+ *  接口同步阻塞约 3 秒 × 份数）；prizeCode 走 URL query；返回 data 为
+ *  { prizeCode, prizeName, winners, prizeNum }：winners 为本次开出的全部中奖信息数组（每项
+ *  { number, peopleCode, peopleName, round }，round=第几轮 1 起、按轮升序；大屏展示含姓名，
+ *  员工端每轮走 WS PRIZE_WIN 一条报文一个中奖者，协议未变小程序无需发版）；prizeNum=抽后剩余
+ *  份数，0 即已抽完（自动禁用奖品）、>0 即参与人数少于份数提前收场；同一员工同一奖品不会重复
+ *  中奖（中奖者整行出局 + 跨活动禁用 un_activity_people / un_prize_people）；票抽完再调返回
+ *  code:1「该奖项已抽完」；同奖品分配/开奖期重复调用返回 code:1 互斥提示。
+ *  timeout：接口阻塞随时长线性增长，全局 10s 会在多份开奖时误杀已完成的开奖（后端已落库并推
+ *  WS、前端却按失败处理），调用方按文档建议传「3 秒 × 份数 + 5 秒」；不传回落全局默认 */
+export function beginPrize(prizeCode, timeout) {
+  return request.post('/admin/prize/begin/prize', null, { params: { prizeCode }, timeout })
+}
+
+/** 按活动查票号分配/中奖记录（⚠️ 待后端开发，NEED_API.md 54 号；契约建议：POST /admin/unPrizePeople/activity/{activityCode}，
+ *  与「按活动查人员关联记录」同构；返回 data 为 UnPrizePeopleDetail 数组 = un_prize_people 行 + 联表
+ *  prizeName/prizeNum/prizeEnable，按 id 倒序，无记录返回 []，数据模型见 choujiangDemo/docs/UnPrizePeopleApi.md）：
+ *  console.vue「人员配置」抽屉用——前端只取 winNumber 非空的中奖行，按 peopleCode 把中奖奖项标记到
+ *  成员行（中奖者跨活动禁用不再参与后续抽奖，见 PrizeApi.md 接口 9）；同一人可能多行（每奖项一行），
+ *  「一活动一奖项」约定下通常一人一行；接口就绪前调用失败由调用方降级（中奖列恒显示「—」） */
+export function getUnPrizePeopleByActivity(activityCode) {
+  return request.post(`/admin/unPrizePeople/activity/${encodeURIComponent(activityCode)}`)
 }
 
 // ==================== 抽奖控制（⚠️ 待后端开发：开启抽奖/开奖接口契约未定稿，原 mock 轮次接口 /rounds/* 已随控制台改版下线） ====================

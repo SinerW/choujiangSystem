@@ -61,22 +61,49 @@
         <div v-if="result" class="final-line" :class="{ win: resultWin }">{{ result }}</div>
       </div>
 
-      <!-- 开奖主按钮（金色最醒目；首次点击自动生成抽奖号码，中奖停格时机身两侧喷礼花） -->
+      <!-- 开奖主按钮（金色最醒目；首次点击自动生成抽奖号码，中奖停格时机身两侧喷礼花）；
+           旁附「展示中奖号码」次按钮：手动重开最近一次成功开奖的中奖卷轴（无中奖记录时置灰） -->
       <div class="action-bar">
         <el-button class="btn-start" :disabled="!activityId || rolling || building" @click="handleStart">
           {{ building ? '生成号码中…' : rolling ? '开奖中…' : '开始抽奖' }}
         </el-button>
+        <el-button class="btn-winners" :disabled="!lastWinners.length" @click="handleShowWinners">
+          展示中奖号码
+        </el-button>
       </div>
     </div>
 
-    <!-- 中奖礼炮礼花层：中奖停格瞬间由 handleEnd → fireConfetti 从机身左右两侧喷出彩纸；
-         fixed 铺满视口 + pointer-events:none 不挡交互，z-index 高于红包雨层 -->
+    <!-- 中奖礼炮礼花层：中奖停格瞬间由 handleEnd → fireConfetti 喷出彩纸（单人机身左右两座、多人机身两侧+屏幕四角共六座分波齐放）；
+         fixed 铺满视口 + pointer-events:none 不挡交互，z-index 高于红包雨层与卷轴层（礼花压在卷轴上方延续喜庆氛围） -->
     <div ref="confettiLayerRef" class="confetti-layer"></div>
+
+    <!-- 多人中奖卷轴：一次开出多名中奖时（接口 9 winners 数组长度 > 1）页面正中打开卷轴展示全部中奖号码；
+         内容仅号码不带姓名；仅手动关闭（右上角按钮 / 点遮罩空白处）；展开动画纯 CSS transition（无第三方依赖） -->
+    <transition name="scroll-fade">
+      <div v-if="scrollWinners.length" class="scroll-overlay" @click.self="closeWinScroll">
+        <button class="scroll-close" type="button" @click="closeWinScroll">关 闭</button>
+        <!-- flex 行布局 [左轴][纸面][右轴]：纸面 width 从 0 过渡展开时两根轴被自然推向两侧，
+             即「卷轴从中间向两边展开」，无需给轴单独做位移动画 -->
+        <div class="scroll-box" :class="{ open: scrollOpened }">
+          <div class="scroll-rod" />
+          <div class="scroll-paper">
+            <div class="scroll-head">
+              <span class="scroll-title">{{ scrollTitle }}</span>
+              <span class="scroll-count">共 {{ scrollWinners.length }} 名</span>
+            </div>
+            <div class="scroll-nums">
+              <span v-for="(n, i) in scrollWinners" :key="i" class="num-chip">{{ n }}</span>
+            </div>
+          </div>
+          <div class="scroll-rod" />
+        </div>
+      </div>
+    </transition>
   </div>
 </template>
 
 <script setup>
-import { ref, computed, onMounted, onUnmounted } from 'vue'
+import { ref, computed, nextTick, onMounted, onUnmounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { SlotMachine } from '@lucky-canvas/vue'
 import { getActivities, buildPrizeNumber, beginPrize } from '../../api'
@@ -91,9 +118,26 @@ const rolling = ref(false)
 const building = ref(false)
 const result = ref('')
 const resultWin = ref(false)
+// 多人中奖卷轴：scrollWinners 非空即卷轴打开（仅存号码字符串，卷轴只展示号码不带姓名）；
+// scrollOpened 控制纸面展开态（挂载后双 rAF 再置 true，保证 width transition 从 0 起播）
+const scrollWinners = ref([])
+const scrollOpened = ref(false)
+const scrollTitle = ref('') // 卷轴标题：「活动名 · 奖品名」
+// 最近一次成功开奖的中奖号码与标题：底部「展示中奖号码」按钮的数据源——手动关闭卷轴后仍可随时重开
+//（切活动不清空，标题自带活动名可辨识归属）
+const lastWinners = ref([])
+const lastTitle = ref('')
 
-// 只保留抽奖活动（与双色球页前端过滤 activityType 的做法一致）
-const lotteryActivities = computed(() => activities.value.filter((a) => a.activityType === LOTTERY_TYPE))
+// 只保留「奖项还有剩余份数」的抽奖活动（与双色球页前端过滤 activityType 的做法一致）：
+// 「一活动一奖项」约定取 prizes[0]，prizeNum 不为 0 才可开奖——抽完（prizeNum=0，后端已自动禁用）
+// 或未绑定奖项的活动不进 select（本页唯一用途就是开奖）；prizeNum 为 null 按后端语义视为 1 份、保留
+const lotteryActivities = computed(() =>
+  activities.value.filter((a) => {
+    if (a.activityType !== LOTTERY_TYPE) return false
+    const prize = a.prizes && a.prizes[0]
+    return !!prize && (prize.prizeNum == null || Number(prize.prizeNum) > 0)
+  })
+)
 const currentActivity = computed(() => activities.value.find((a) => a.id === activityId.value) || null)
 
 // ==================== 红包雨装饰（纯 CSS 动画，背景图上方的节日氛围层） ====================
@@ -179,7 +223,8 @@ const defaultConfig = { mode: 'vertical', colSpacing: 21, speed: 30, acceleratio
 
 const machineRef = ref(null)
 let fallbackTimer = null // end 事件异常时的兜底复位定时器
-let winInfo = null // 接口 9 返回的本轮中奖信息（end 事件不带结果，停稳后按它回显）；null=开奖未成功
+let drawResult = null // 接口 9 返回的开奖结果 { prizeCode, prizeName, winners, prizeNum }（end 事件不带结果，停稳后按它回显）；null=开奖未成功
+let scrollDelayTimer = null // 多人中奖延迟弹卷轴的定时器（切活动/卸载时清理，防上一轮号码延迟弹出）
 
 // [min, max] 闭区间取随机整数
 function randInt(min, max) {
@@ -187,64 +232,83 @@ function randInt(min, max) {
 }
 
 // ==================== 中奖礼炮礼花（DOM 彩纸 + WAAPI，无第三方依赖） ====================
-// 中奖停格瞬间（handleEnd）从机身左右两侧各发射一束彩纸：每粒用 element.animate 的三点关键帧近似
-// 抛物线（初速朝机身内侧上抛 + 重力下坠，transform/opacity 走合成器线程不占主线程），播完
+// 中奖停格瞬间（handleEnd）发射彩纸：单人从机身左右两侧各一束（旧版交互不变）；多人（big=true）
+// 扩为机身两侧 + 屏幕四角共六座、按 260ms 逐波补射形成齐放。每粒用 element.animate 的三点关键帧
+// 近似抛物线（初速朝炮位内侧上抛 + 重力下坠，transform/opacity 走合成器线程不占主线程），播完
 // onfinish 自动移除 DOM；彩纸颜色取年会主色系，圆形/长条两种形状随机
 const CONFETTI_COLORS = ['#e5383b', '#ffd86e', '#f4a940', '#9a5cff', '#4cc9f0', '#ff70a6']
 const frameRef = ref(null) // 机身元素：礼炮发射点取其左右两侧边缘坐标
 const confettiLayerRef = ref(null) // 礼花容器（fixed 铺满视口）
 
-function fireConfetti() {
+/** 单座礼炮发射：从 (x, y) 朝 dir（1 朝右 / -1 朝左）内侧上抛一束 80 粒彩纸 */
+function burst(x, y, dir) {
+  const layer = confettiLayerRef.value
+  if (!layer) return
+  for (let i = 0; i < 80; i++) {
+    const size = 6 + Math.random() * 6
+    const round = Math.random() < 0.3 // 三成圆点、七成长条彩纸
+    const el = document.createElement('i')
+    el.className = 'confetti-particle'
+    el.style.left = `${x}px`
+    el.style.top = `${y}px`
+    el.style.width = `${(round ? size : size * 0.55).toFixed(1)}px`
+    el.style.height = `${size.toFixed(1)}px`
+    el.style.background = CONFETTI_COLORS[i % CONFETTI_COLORS.length]
+    layer.appendChild(el)
+    // 初速：扇形朝内上抛；重力 g 让轨迹呈抛物线（三点关键帧采样近似），结尾淡出
+    const angle = ((-90 + dir * (20 + Math.random() * 45)) * Math.PI) / 180
+    const speed = 320 + Math.random() * 380 // 初速 320~700 px/s
+    const vx = Math.cos(angle) * speed
+    const vy = Math.sin(angle) * speed
+    const g = 950 // 重力加速度 px/s²
+    const dur = 1.4 + Math.random() * 0.9 // 单粒飞行 1.4~2.3s
+    const spin = Math.random() * 900 - 450 // 累计自旋 ±450°
+    const pos = (k) => {
+      const time = dur * k
+      return `translate(${(vx * time).toFixed(1)}px, ${(vy * time + 0.5 * g * time * time).toFixed(1)}px) rotate(${(spin * k).toFixed(1)}deg)`
+    }
+    el.animate(
+      [
+        { transform: pos(0), opacity: 1 },
+        { transform: pos(0.35), opacity: 1, offset: 0.35 },
+        { transform: pos(0.8), opacity: 1, offset: 0.8 },
+        { transform: pos(1), opacity: 0 }
+      ],
+      { duration: dur * 1000, easing: 'linear', fill: 'both' }
+    ).onfinish = () => el.remove()
+  }
+}
+
+/** 发射编排：big=false 单人 2 座（机身左右两侧约 55% 高度处，旧版不变）；big=true 追加屏幕四角
+ *  4 座，按 260/520ms 两波补射，与机身两座错峰形成齐放；坐标均以礼花层为参照系，dir 控制抛射朝向 */
+function fireConfetti(big) {
   const frame = frameRef.value
   const layer = confettiLayerRef.value
   if (!frame || !layer) return
   const rect = frame.getBoundingClientRect()
   const layerRect = layer.getBoundingClientRect()
-  // 两座礼炮位：机身左右两侧、约 55% 高度处；dir 控制抛射朝向（左炮朝右、右炮朝左）
   const cannons = [
-    { x: rect.left - layerRect.left + 4, y: rect.top - layerRect.top + rect.height * 0.55, dir: 1 },
-    { x: rect.right - layerRect.left - 4, y: rect.top - layerRect.top + rect.height * 0.55, dir: -1 }
+    { x: rect.left - layerRect.left + 4, y: rect.top - layerRect.top + rect.height * 0.55, dir: 1, delay: 0 },
+    { x: rect.right - layerRect.left - 4, y: rect.top - layerRect.top + rect.height * 0.55, dir: -1, delay: 0 }
   ]
-  cannons.forEach(({ x, y, dir }) => {
-    for (let i = 0; i < 80; i++) {
-      const size = 6 + Math.random() * 6
-      const round = Math.random() < 0.3 // 三成圆点、七成长条彩纸
-      const el = document.createElement('i')
-      el.className = 'confetti-particle'
-      el.style.left = `${x}px`
-      el.style.top = `${y}px`
-      el.style.width = `${(round ? size : size * 0.55).toFixed(1)}px`
-      el.style.height = `${size.toFixed(1)}px`
-      el.style.background = CONFETTI_COLORS[i % CONFETTI_COLORS.length]
-      layer.appendChild(el)
-      // 初速：扇形朝内上抛；重力 g 让轨迹呈抛物线（三点关键帧采样近似），结尾淡出
-      const angle = ((-90 + dir * (20 + Math.random() * 45)) * Math.PI) / 180
-      const speed = 320 + Math.random() * 380 // 初速 320~700 px/s
-      const vx = Math.cos(angle) * speed
-      const vy = Math.sin(angle) * speed
-      const g = 950 // 重力加速度 px/s²
-      const dur = 1.4 + Math.random() * 0.9 // 单粒飞行 1.4~2.3s
-      const spin = Math.random() * 900 - 450 // 累计自旋 ±450°
-      const pos = (k) => {
-        const time = dur * k
-        return `translate(${(vx * time).toFixed(1)}px, ${(vy * time + 0.5 * g * time * time).toFixed(1)}px) rotate(${(spin * k).toFixed(1)}deg)`
-      }
-      el.animate(
-        [
-          { transform: pos(0), opacity: 1 },
-          { transform: pos(0.35), opacity: 1, offset: 0.35 },
-          { transform: pos(0.8), opacity: 1, offset: 0.8 },
-          { transform: pos(1), opacity: 0 }
-        ],
-        { duration: dur * 1000, easing: 'linear', fill: 'both' }
-      ).onfinish = () => el.remove()
-    }
+  if (big) {
+    cannons.push(
+      { x: layerRect.width * 0.03, y: layerRect.height * 0.15, dir: 1, delay: 260 },
+      { x: layerRect.width * 0.97, y: layerRect.height * 0.15, dir: -1, delay: 260 },
+      { x: layerRect.width * 0.03, y: layerRect.height * 0.85, dir: 1, delay: 520 },
+      { x: layerRect.width * 0.97, y: layerRect.height * 0.85, dir: -1, delay: 520 }
+    )
+  }
+  cannons.forEach(({ x, y, dir, delay }) => {
+    if (delay) setTimeout(() => burst(x, y, dir), delay)
+    else burst(x, y, dir)
   })
 }
 
-// 开始开奖：卷轴先转起来（play），调接口 9——服务端随机滚动约 3 秒定中奖票号（接口同步阻塞约 3 秒，
-// request 全局 timeout 10s 满足文档 ≥5s 建议），返回后按结果停格：中奖各列停在中奖号码的对应位数字上，
-// 失败（开奖互斥中/网络异常等）随机数字停格，具体原因由 request 层统一弹错；重复开奖合法（多份逐个抽）
+// 开始开奖：滚轮先转起来（play），调接口 9——一次调用抽完整个奖项（服务端逐轮各滚 3 秒、
+// 接口同步阻塞约 3 秒 × 份数），返回后按 winners 分流：中奖各列停在最后一轮中奖号码的对应位
+// 数字上，失败（开奖互斥中/网络异常等）随机数字停格，具体原因由 request 层统一弹错；
+// 剩余份数未开完时重复开奖合法（下一轮接着抽）
 async function handleStart() {
   if (!activityId.value || rolling.value || building.value) return
   const activity = currentActivity.value
@@ -262,28 +326,34 @@ async function handleStart() {
   if (!machine || !machine.play) return
   result.value = ''
   resultWin.value = false
-  winInfo = null
+  drawResult = null
   rolling.value = true
   machine.play()
   try {
-    winInfo = (await beginPrize(prize.prizeCode)) || null
+    // 一次调用抽完整个奖项（接口 9 新契约）：服务端逐轮各滚 3 秒、接口同步阻塞约 3 秒 × 份数，
+    // 按文档建议传请求级超时「3 秒 × 份数 + 5 秒」（份数取 prizes[0].prizeNum、null 按 1 份）——
+    // 沿用全局 10s 会在多份开奖时误杀已完成的开奖（后端已落库并推 WS，前端却按失败处理）
+    drawResult = (await beginPrize(prize.prizeCode, (Number(prize.prizeNum) || 1) * 3000 + 5000)) || null
   } catch (e) {
-    winInfo = null
+    drawResult = null
   }
   // 无论开奖成败都停格（活动已切换时也停，防卷轴空转）；结果回显由 end 事件按 rolling 把关：
-  // 中奖按中奖号码逐位停格（各列停在对应位数字上），失败随机数字组合
+  // 中奖各列停在最后一轮中奖号码的对应位数字上（压轴收尾），失败随机数字组合
   let stops
-  if (winInfo) {
-    const padded = String(winInfo.number).padStart(digitCount.value, '0')
+  const winners = (drawResult && drawResult.winners) || []
+  if (winners.length) {
+    const padded = String(winners[winners.length - 1].number).padStart(digitCount.value, '0')
     stops = Array.from(padded).map((d) => parseInt(d, 10))
     // 号码位数超过当前列数（本会话未构建、列数还是默认 3 的场景）：本轮先按旧列数停格（结果文案
-    // 仍展示真实全号），并按真实位数调整列数，下一轮重建后即可完整展示
-    if (padded.length > digitCount.value) digitCount.value = padded.length
+    // 仍展示真实全号），并按最长中奖号码位数调整列数，下一轮重建后即可完整展示
+    const maxLen = winners.reduce((m, w) => Math.max(m, String(w.number).length), 0)
+    if (maxLen > digitCount.value) digitCount.value = maxLen
   } else {
     stops = Array.from({ length: digitCount.value }, () => randInt(0, DIGITS.length - 1))
   }
   machine.stop(stops)
-  // 兜底：end 事件因异常未触发时也复位按钮（12s > 接口 timeout 10s，避免在途请求被提前复位）
+  // 兜底：end 事件因异常未触发时也复位按钮（定时器在 stop() 之后才启动，12s 远大于滚轮减速
+  // 2.2s，与接口耗时/请求超时无关）
   clearTimeout(fallbackTimer)
   fallbackTimer = setTimeout(() => {
     if (rolling.value) {
@@ -293,40 +363,103 @@ async function handleStart() {
   }, 12000)
 }
 
-// 卷轴停稳（lucky end 事件）：滚轮已停在中奖号码各位数字上（失败为随机数字），按接口返回的
-// winInfo 回显中奖文案并复位按钮；中奖时同时触发机身两侧礼炮礼花
+// 滚轮停稳（lucky end 事件）：滚轮已停在中奖号码各位数字上（失败为随机数字），按接口返回的
+// drawResult.winners 分流回显——单人沿用旧版交互（金色文案 + 机身两侧两座礼炮）；多人先喷六座
+// 礼炮、稍候页面正中打开卷轴展示全部中奖号码；开空（无 winners）按失败文案处理
 function handleEnd() {
   clearTimeout(fallbackTimer)
   if (!rolling.value) return
   rolling.value = false
-  const prefix = currentActivity.value ? `${currentActivity.value.activityName} · ` : ''
-  resultWin.value = !!winInfo
-  // 中奖文案附轮次/剩余份数（接口 9 2026-12-22 新增 round=第几轮 / prizeNum=抽后剩余份数；字段缺省时不拼接）
-  result.value = winInfo
-    ? `${prefix}恭喜，票号 ${winInfo.number} 的小伙伴中奖！`
-      + (winInfo.round ? `（第 ${winInfo.round} 轮${winInfo.prizeNum != null ? `，剩余 ${winInfo.prizeNum} 份` : ''}）` : '')
-    : `${prefix}本轮开奖未完成，请重试`
-  if (winInfo) fireConfetti() // 中奖停格瞬间：机身左右两侧各喷一束彩纸
+  const actName = currentActivity.value ? currentActivity.value.activityName : ''
+  const prefix = actName ? `${actName} · ` : ''
+  const winners = (drawResult && drawResult.winners) || []
+  resultWin.value = winners.length > 0
+  if (winners.length) {
+    // 记录本轮中奖号码与卷轴标题（单人/多人通用）：供底部「展示中奖号码」按钮随时手动重开；
+    // 标题此刻拼好（尾部刷新可能已清掉活动选中，延迟弹出时再取会拿空）
+    lastWinners.value = winners.map((w) => String(w.number))
+    lastTitle.value = [actName, (drawResult && drawResult.prizeName) || ''].filter(Boolean).join(' · ') || '中奖名单'
+  }
+  if (winners.length === 1) {
+    // 单人中奖：文案与礼炮完全沿用旧版（附轮次/剩余份数，字段缺省不拼接）；卷轴不自动弹，可按底部按钮查看
+    const w = winners[0]
+    result.value = `${prefix}恭喜，票号 ${w.number} 的小伙伴中奖！`
+      + (w.round ? `（第 ${w.round} 轮${drawResult.prizeNum != null ? `，剩余 ${drawResult.prizeNum} 份` : ''}）` : '')
+    fireConfetti() // 中奖停格瞬间：机身左右两侧各喷一束彩纸
+  } else if (winners.length > 1) {
+    // 多人中奖：机身两侧 + 屏幕四角六座礼炮齐放，稍候（让第一波礼炮先飞起来）页面正中打开卷轴
+    result.value = `${prefix}恭喜 ${winners.length} 位小伙伴中奖！`
+    fireConfetti(true)
+    openWinScroll(winners, lastTitle.value)
+  } else {
+    result.value = `${prefix}本轮开奖未完成，请重试`
+  }
+  // 本轮展示已全部落定（文案拼好、卷轴标题已捕获），后台刷新活动列表：开奖扣了份数/抽完自动禁用，
+  // 刷新后 select 按「prizeNum 不为 0」重新过滤，抽完的活动自动消失（无 await，不阻塞结果回显）
+  loadActivities()
 }
 
-// 切换活动：清空上一轮结果并复位按钮（在途兜底定时器作废；在途开奖接口返回后 end 事件因 rolling 已复位不回显）
+// ==================== 中奖卷轴（多人开奖自动弹出 + 底部按钮手动重开；纯 CSS transition 展开动画） ====================
+// 弹出本体：先填标题与号码（仅号码不带姓名，numbers 为号码字符串数组），nextTick + 双 rAF 后再置
+// 展开态——保证纸面先以 width:0 完成首帧渲染，width 过渡才从 0 起播（同一帧挂载即加 open 类不会触发过渡）
+function showWinScroll(numbers, title) {
+  scrollTitle.value = title
+  scrollWinners.value = numbers
+  nextTick(() => {
+    requestAnimationFrame(() => {
+      requestAnimationFrame(() => { scrollOpened.value = true })
+    })
+  })
+}
+
+// 多人开奖自动弹出：延迟 600ms（先让第一波礼炮飞起来，卷轴随后压场）；标题由调用方拼好随参传入
+//（不能在定时器里现取 currentActivity——期间 handleEnd 尾部的 loadActivities 刷新可能已把抽完的活动清掉选中）
+function openWinScroll(winners, title) {
+  clearTimeout(scrollDelayTimer)
+  scrollDelayTimer = setTimeout(() => showWinScroll(winners.map((w) => String(w.number)), title), 600)
+}
+
+// 底部「展示中奖号码」按钮：手动重开最近一次成功开奖的中奖卷轴（lastWinners 已是字符串数组，直接弹出）
+function handleShowWinners() {
+  if (!lastWinners.value.length) return
+  showWinScroll(lastWinners.value, lastTitle.value)
+}
+
+/** 收起卷轴：仅手动关闭（右上角按钮 / 点遮罩空白处）；弹出前的延迟期也可取消（切活动等场景） */
+function closeWinScroll() {
+  clearTimeout(scrollDelayTimer)
+  scrollWinners.value = []
+  scrollOpened.value = false
+}
+
+// 切换活动：清空上一轮结果并复位按钮（在途兜底定时器作废；在途开奖接口返回后 end 事件因 rolling 已复位不回显）；
+// 同时收起多人中奖卷轴 / 取消未弹出的延迟弹出，避免上一活动的号码残留展示
 function handleActivityChange() {
   clearTimeout(fallbackTimer)
   rolling.value = false
   result.value = ''
   resultWin.value = false
+  closeWinScroll()
 }
 
-onMounted(() => {
-  getActivities()
-    .then((list) => {
-      activities.value = list || []
-    })
-    .catch(() => { /* 已统一弹错 */ })
-})
+// 拉取活动列表（进页 + 每轮开奖结束后各调一次）：开奖扣减奖品份数、抽完自动禁用，只有刷新后
+// 「prizeNum 不为 0」的过滤才能把抽完的活动从 select 移除
+async function loadActivities() {
+  try {
+    activities.value = (await getActivities()) || []
+    // 刷新后当前选中活动若已不在候选里（奖项抽完被过滤）则清掉选中：select 不展示孤儿值，
+    // 也避免拿已抽完的活动继续点「开始抽奖」（后端会以 code:1「该奖项已抽完」拒绝）
+    if (activityId.value && !lotteryActivities.value.some((a) => a.id === activityId.value)) {
+      activityId.value = null
+    }
+  } catch (e) { /* 已统一弹错 */ }
+}
+
+onMounted(loadActivities)
 
 onUnmounted(() => {
   clearTimeout(fallbackTimer)
+  clearTimeout(scrollDelayTimer)
 })
 </script>
 
@@ -485,6 +618,7 @@ onUnmounted(() => {
   padding: 10px 0 6px;
   display: flex;
   justify-content: center;
+  gap: 16px; /* 主按钮与「展示中奖号码」次按钮的间距 */
 }
 /* 主按钮：金色渐变 + 发光，页面视觉焦点 */
 .btn-start {
@@ -507,14 +641,172 @@ onUnmounted(() => {
 .btn-start:disabled {
   cursor: not-allowed; /* 禁用态保持完全不透明、不变色，仅用光标提示不可点 */
 }
+/* 次按钮：幽灵样式弱于金色主按钮，避免分散开奖焦点；无中奖记录置灰 */
+.btn-winners {
+  min-width: 150px;
+  padding: 13px 30px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  color: #ffe9b8;
+  border: 1px solid rgba(255, 224, 138, 0.7);
+  border-radius: 12px;
+  background: rgba(255, 224, 138, 0.12);
+  box-shadow: 0 4px 14px rgba(120, 60, 0, 0.3);
+}
+.btn-winners:hover {
+  color: #fff3c4;
+  background: rgba(255, 224, 138, 0.22);
+  border-color: #ffe08a;
+}
+.btn-winners:disabled {
+  cursor: not-allowed;
+}
 
-/* ===== 中奖礼炮礼花层（中奖停格瞬间从机身两侧喷彩纸） ===== */
+/* ===== 中奖礼炮礼花层（中奖停格瞬间喷彩纸；多人时压在卷轴上方延续喜庆氛围） ===== */
 .confetti-layer {
   position: fixed;
   inset: 0;
   overflow: hidden;
   pointer-events: none;
-  z-index: 3; /* 高于红包雨层(2)：中奖礼花是瞬时最高优先级动效 */
+  z-index: 5; /* 高于红包雨层(2)与多人中奖卷轴层(4)：中奖礼花是最高优先级动效 */
+}
+
+/* ===== 多人中奖卷轴（页面正中展开；仅手动关闭：右上角按钮 / 点遮罩空白处） ===== */
+.scroll-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 4; /* 高于红包雨(2)、低于礼花层(5)：礼花压在卷轴上方继续飞 */
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(10, 4, 36, 0.62);
+}
+/* 遮罩出现/消失淡入淡出（transition 组件钩子类） */
+.scroll-fade-enter-active,
+.scroll-fade-leave-active {
+  transition: opacity 0.3s ease;
+}
+.scroll-fade-enter-from,
+.scroll-fade-leave-to {
+  opacity: 0;
+}
+/* 关闭按钮：固定在遮罩右上角（大屏远处也看得见），金色描边呼应底部主按钮 */
+.scroll-close {
+  position: absolute;
+  top: 26px;
+  right: 34px;
+  padding: 9px 26px;
+  font-size: 17px;
+  font-weight: 700;
+  letter-spacing: 3px;
+  color: #ffe9b8;
+  background: rgba(122, 42, 29, 0.55);
+  border: 1px solid #ffe08a;
+  border-radius: 10px;
+  cursor: pointer;
+}
+.scroll-close:hover {
+  background: rgba(160, 60, 40, 0.75);
+}
+/* 卷轴整体与纸面共用一个高度变量：纸面定高，轴杆同高、上下金帽各出头 16px 形成轴端 */
+.scroll-box {
+  --paper-h: min(62vh, 540px);
+  display: flex;
+  align-items: center;
+  max-width: 94vw;
+}
+.scroll-paper {
+  width: 0;
+  height: var(--paper-h);
+  overflow: hidden;
+  background: linear-gradient(180deg, #f8eed8, #efdcba);
+  box-shadow: inset 0 0 26px rgba(122, 42, 29, 0.18), 0 18px 50px rgba(6, 2, 30, 0.65);
+  transition: width 0.9s cubic-bezier(0.22, 0.61, 0.36, 1); /* 展开动画本体：width 0 → 目标宽 */
+}
+.scroll-box.open .scroll-paper {
+  width: min(1000px, 86vw);
+}
+/* 轴杆：深红木质感圆柱（横向高光渐变），上下金帽用 ::before/::after 伪元素；z-index 压住纸面边缘，
+   纸像从轴里长出来 */
+.scroll-rod {
+  position: relative;
+  z-index: 1;
+  flex: none;
+  width: 30px;
+  height: var(--paper-h);
+  border-radius: 15px;
+  background: linear-gradient(90deg, #7d1a26, #c0392b 32%, #e2604f 50%, #c0392b 68%, #7d1a26);
+  box-shadow: 0 10px 30px rgba(6, 2, 30, 0.55);
+}
+.scroll-rod::before,
+.scroll-rod::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 46px;
+  height: 46px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 32%, #ffedbd, #e9b34c 45%, #b07614);
+  box-shadow: 0 4px 12px rgba(80, 20, 10, 0.5);
+}
+.scroll-rod::before { top: -16px; }
+.scroll-rod::after { bottom: -16px; }
+/* 纸面内容：等展开完成（0.9s）再淡入上浮，标题在前、号码墙随后 */
+.scroll-head,
+.scroll-nums {
+  opacity: 0;
+  animation: scroll-content-in 0.5s ease-out forwards;
+}
+.scroll-head {
+  animation-delay: 0.95s;
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 16px;
+  padding: 26px 30px 6px;
+}
+.scroll-title {
+  font-size: 30px;
+  font-weight: 800;
+  letter-spacing: 3px;
+  color: #7a2a1d;
+}
+.scroll-count {
+  font-size: 16px;
+  color: #a0522d;
+}
+@keyframes scroll-content-in {
+  from { opacity: 0; transform: translateY(14px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+/* 号码墙：wrap 换行 + 内部滚动（中奖人数极多时兜底），票号大字红棕 + 细金描边 */
+.scroll-nums {
+  animation-delay: 1.1s;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-content: flex-start;
+  gap: 14px 18px;
+  height: calc(var(--paper-h) - 76px);
+  padding: 16px 34px 26px;
+  overflow-y: auto;
+  box-sizing: border-box;
+}
+.num-chip {
+  min-width: 132px;
+  padding: 10px 20px;
+  box-sizing: border-box;
+  text-align: center;
+  font-size: 32px;
+  font-weight: 800;
+  letter-spacing: 4px;
+  color: #8c2f1f;
+  background: rgba(192, 57, 43, 0.08);
+  border: 2px solid rgba(192, 57, 43, 0.55);
+  border-radius: 12px;
+  text-shadow: 0 1px 0 rgba(255, 240, 200, 0.8);
 }
 /* 单粒彩纸：位置/尺寸/颜色由 fireConfetti 行内注入，飞行轨迹走 WAAPI 不占 CSS 类 */
 .confetti-particle {
@@ -535,11 +827,19 @@ onUnmounted(() => {
     justify-content: center;
   }
 }
-/* 尊重系统「减弱动态效果」设置：直接关闭红包雨 */
+/* 尊重系统「减弱动态效果」设置：直接关闭红包雨；卷轴不播展开/淡入动画，直接呈完全展开态 */
 @media (prefers-reduced-motion: reduce) {
   .red-envelope {
     animation: none;
     display: none;
+  }
+  .scroll-paper {
+    transition: none;
+  }
+  .scroll-head,
+  .scroll-nums {
+    animation: none;
+    opacity: 1;
   }
 }
 </style>

@@ -17,14 +17,14 @@ export default defineConfig({
     proxy: {
       // REST 代理：/api/** -> http://localhost:8080/api/**
       '/api': {
-        target: 'http://47.96.169.61:6099',
-        // target: 'http://localhost:8080',
+        // target: 'http://47.96.169.61:6099',
+        target: 'http://localhost:6099/lotterySystem',
         changeOrigin: true
       },
       // WebSocket 代理：ws://localhost:5173/ws -> ws://localhost:8080/ws
       '/ws': {
-        target: 'ws://http://172.17.127.104:6099',
-        // target: 'http://192.168.2.33:8080',
+        // target: 'ws://http://172.17.127.104:6099',
+        target: 'ws://localhost:6099/lotterySystem',
         ws: true
       }
     }

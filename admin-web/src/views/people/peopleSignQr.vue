@@ -75,6 +75,10 @@ const memberRecords = ref([]) // 该活动的人员关联记录（只存 peopleC
 const memberLoading = ref(false)
 const peopleCode = ref(null) // 选中的人员编码（人员下拉框值）
 
+// 人员下拉定时刷新（3 分钟，与签到码 180s 有效期同频；见 onMounted 里的定时器）
+const MEMBER_REFRESH_MS = 3 * 60 * 1000
+let memberTimer = null
+
 const currentActivity = computed(
   () => activities.value.find((a) => a.id === activityId.value) || null
 )
@@ -111,12 +115,24 @@ async function loadData() {
   } catch (e) { /* 已统一弹错 */ }
 }
 
-onMounted(loadData)
+onMounted(() => {
+  loadData()
+  // 人员下拉数据定时刷新（每 3 分钟，与签到码有效期同频）：员工扫码签到后未签到名单持续变化，
+  // 页面长开时定时拉取保持最新；仅当前已选活动时才拉，无活动静默跳过
+  memberTimer = setInterval(() => {
+    if (currentActivity.value) loadMembers()
+  }, MEMBER_REFRESH_MS)
+})
 
 // 切换活动 → 清空已选人员与二维码，按活动编码查该活动的人员关联记录（unActivityPeople 接口）
 async function handleActivityChange() {
   peopleCode.value = null
   resetQr()
+  await loadMembers()
+}
+
+/** 拉取当前活动的未签到人员（人员下拉数据源，活动切换与定时刷新共用） */
+async function loadMembers() {
   const act = currentActivity.value
   if (!act) { memberRecords.value = []; return }
   memberLoading.value = true
@@ -214,7 +230,10 @@ async function handleMemberChange() {
   }
 }
 
-onUnmounted(stopCountdown)
+onUnmounted(() => {
+  stopCountdown()
+  clearInterval(memberTimer)
+})
 </script>
 
 <style scoped>
