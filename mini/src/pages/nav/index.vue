@@ -5,9 +5,8 @@ import api from '@/api'
 import { fetchOpenid } from '@/utils/openid'
 import { connectWs, closeWs } from '@/utils/ws'
 import { hasAnswered, hasSeen, markSeen, markVotes } from '@/utils/answered'
-import { markWin } from '@/utils/winRecord'
 
-// 功能导航页：提供 问卷 / 抽奖 / 抽奖记录 三个入口栏；进页自检按 openid 查该员工在当前普通活动
+// 功能导航页：提供 问卷 / 抽奖 两个入口栏；进页自检按 openid 查该员工在当前普通活动
 // （activityType=0，后端取最新一条）的签到状态——已签到留守本页，未签到自动转签到页走签到流程
 const openid = ref('')
 const peopleCode = ref('')
@@ -62,20 +61,13 @@ function handleQuestion() {
   })
 }
 
-/** 抽奖入口：跳抽奖票号页并携带身份参数（openid + peopleCode，同问卷入口传参）——
- *  票号页进页凭 openid 调 UnPrizePeopleApi「查自己的参与票号」兜底拉号，停留时靠 WS PRIZE_ASSIGN 实时刷新；
- *  navigateTo 保留返回本页切换「问卷」入口的能力 */
+/** 抽奖入口：跳抽奖页并携带身份参数（openid + peopleCode，同问卷入口传参）——
+ *  抽奖页为「当前票号 + 开奖结果」合并页（2026-12-25 原「抽奖记录」页并入，历史入口已移除）：
+ *  进页并行调 UnPrizePeopleApi 1 号 /my（进行中票号）+ 2 号 /my/history（已定局结果）兜底，
+ *  停留时靠 WS PRIZE_ASSIGN / PRIZE_WIN / PRIZE_NOT_WIN 实时转态；navigateTo 保留返回本页切换「问卷」入口的能力 */
 function handleLottery() {
   uni.navigateTo({
     url: `/pages/lottery/index?openid=${encodeURIComponent(openid.value)}&peopleCode=${encodeURIComponent(peopleCode.value)}`
-  })
-}
-
-/** 抽奖记录入口：跳开奖记录页（enable=false 历史分配行 + winPrize 中奖状态），
- *  与「抽奖」入口同源接口（UnPrizePeopleApi 1 号）按 enable 过滤分流，传参同问卷/抽奖入口 */
-function handleLotteryRecord() {
-  uni.navigateTo({
-    url: `/pages/lotteryResult/index?openid=${encodeURIComponent(openid.value)}&peopleCode=${encodeURIComponent(peopleCode.value)}`
   })
 }
 
@@ -122,9 +114,8 @@ function handleWsMessage(msg) {
   }
   if (msg.type === 'PRIZE_WIN') {
     // 中奖推送（仅中奖员工本人收到，无补发；data 含 activityCode/prizeCode/prizeName/number/peopleCode）：
-    // 先落 storage（utils/winRecord.js）再报喜——/my 不返回中奖行、中奖信息无 REST 兜底，不落库刷新即丢，
-    // 「抽奖记录」页靠它回放中奖卡；用户停留本页时 toast 即时感知，号码详情进记录页看
-    markWin(msg.data)
+    // 本页只 toast 即时感知；号码详情进「抽奖」页看——中奖行有 2 号 /my/history REST 兜底，
+    // 推送页内转态逻辑在抽奖页里，这里不消费数据
     uni.showToast({ title: '恭喜中奖！', icon: 'success' })
     return
   }
@@ -163,22 +154,12 @@ function handleWsMessage(msg) {
         <text class="nav__opt-arrow">›</text>
       </view>
 
-      <!-- 抽奖入口栏 -->
+      <!-- 抽奖入口栏：开奖结果与当前票号同页展示（2026-12-25 记录页并入），无需独立记录入口 -->
       <view class="nav__opt" @click="handleLottery">
         <text class="nav__opt-icon nav__opt-icon--lottery">🎁</text>
         <view class="nav__opt-body">
           <text class="nav__opt-name">抽奖</text>
-          <text class="nav__opt-desc">参与抽奖，赢取幸运好礼</text>
-        </view>
-        <text class="nav__opt-arrow">›</text>
-      </view>
-      <!-- 参与过的抽奖记录入口：开奖/重建后失效的历史分配行（enable=false）含中奖状态，
-           与上方「抽奖」入口的当前有效票号页（enable=true）同源接口按 enable 过滤分流 -->
-      <view class="nav__opt" @click="handleLotteryRecord">
-        <text class="nav__opt-icon nav__opt-icon--record">🏆</text>
-        <view class="nav__opt-body">
-          <text class="nav__opt-name">抽奖记录</text>
-          <text class="nav__opt-desc">查看参与过的抽奖与中奖结果</text>
+          <text class="nav__opt-desc">参与抽奖，查看票号与中奖结果</text>
         </view>
         <text class="nav__opt-arrow">›</text>
       </view>
@@ -231,10 +212,6 @@ function handleWsMessage(msg) {
 
     &--lottery {
       background-color: rgba(230, 162, 60, 0.15);
-    }
-
-    &--record {
-      background-color: rgba(103, 194, 58, 0.15);
     }
   }
 

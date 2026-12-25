@@ -40,26 +40,17 @@
       }
     },
     {
-      // 抽奖票号页：功能导航页「抽奖」入口 navigateTo 跳入（URL 携带 openid/peopleCode）。
-      // 进页凭 openid 调 UnPrizePeopleApi「查自己的参与票号」（联表返回 UnPrizePeopleDetail，行自带 prizeName/
-      // prizeNum/prizeEnable；后端只回 enable=true 且自己未中奖的行），本页只展示待开奖行（prizeEnable!==false），
-      // 停留时靠 WS PRIZE_ASSIGN 实时覆盖刷新、PRIZE_WIN 转中奖态；管理端重复构建会重置票号，不做缓存
+      // 抽奖页：功能导航页「抽奖」入口 navigateTo 跳入（URL 携带 openid/peopleCode）。
+      // 票券样式三态卡（2026-12-25 改版 + 记录页并入）：并行双拉当前票号（UnPrizePeopleApi 1 号 /my，
+      // pending 待开奖卡）与已定局结果（2 号 /my/history，win 中奖卡 / miss 未中奖卡，多轮多行）；
+      // 停留时靠 WS 推送转态——PRIZE_ASSIGN 覆盖刷新（重建清旧卡回 pending）、PRIZE_WIN 转中奖态、
+      // PRIZE_NOT_WIN 转未中奖态（开奖结果页内留存，覆盖奖项间构建空档）；
+      // 两接口皆空且无推送转态卡 → 空态「管理员并未开始抽奖，请等待」；管理端重复构建会重置票号，不做缓存
       "path": "pages/lottery/index",
       "style": {
-        "navigationBarTitleText": "我的抽奖票号",
-        "enablePullDownRefresh": false
-      }
-    },
-    {
-      // 抽奖记录页：功能导航页「抽奖记录」入口 navigateTo 跳入（URL 携带 openid/peopleCode）。
-      // 数据源（2026-12-22 起为 UnPrizePeopleApi 2 号 /my/history，由 /my/win 改名扩展）：REST 兜底（服务端权威，
-      // 每次进入重拉，按最近动态倒序）返回已定局行混排——中奖行（winNumber 非 null，多轮多行 winRound 区分）
-      // + 已开奖未中奖行（winNumber=null 且 prizeEnable=false）；中奖卡展示「您中奖了，中奖号码是 N」红字加粗放大
-      // + 票号网格红色高亮，未中奖卡标「该奖项未中奖」（票号正常色）；WS PRIZE_WIN 实时插卡；
-      // 收到 PRIZE_ASSIGN（重建清空历史中奖）同步移除该奖品本地卡片与 storage 记忆
-      "path": "pages/lotteryResult/index",
-      "style": {
-        "navigationBarTitleText": "抽奖记录",
+        "navigationBarTitleText": "抽奖",
+        "navigationBarBackgroundColor": "#F2EFE9",
+        "backgroundColor": "#F2EFE9",
         "enablePullDownRefresh": false
       }
     }

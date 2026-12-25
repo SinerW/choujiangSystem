@@ -42,17 +42,18 @@ export default {
     http.post('api/admin/unProblemPeople/count/people', { problemCode, peopleCode }, { silent: true }),
   // UnPrizePeopleApi 1 号：凭 openid 查本人参与票号（2026-12-21 契约升级：联表返回 UnPrizePeopleDetail，
   // 行自带 prizeName/prizeNum/prizeEnable（false=奖品已开奖），前端无需再按奖品编码反查名称）。
-  // 后端只返回 enable=true 且自己未中奖的行——已中奖行不返回（中奖信息走 WS PRIZE_WIN，前端落 storage
-  // 回放，见 utils/winRecord.js）；prizeEnable=false 的行即「已开奖未中奖」，由抽奖记录页展示。
+  // 后端只返回 enable=true 且自己未中奖的行——已中奖行不返回（中奖信息走 WS PRIZE_WIN 推送 +
+  // 2 号 /my/history 查询，双源都在抽奖页内转态/落卡）；prizeEnable=false 的行即「已开奖未中奖」。
   // prizeNumber 为「12||5||33」|| 拼接串需 split；未分配返回 [] 不算错误；openid 是小写字段名；
-  // 推送为主（WS PRIZE_ASSIGN）、本接口兜底——管理端重复构建会重置票号，每次进票号页都要重拉，前端勿缓存
+  // 推送为主（WS PRIZE_ASSIGN）、本接口兜底——管理端重复构建会重置票号，每次进抽奖页都要重拉，前端勿缓存
   getMyPrizeNumbers: (openid) =>
     http.post('api/admin/unPrizePeople/my', { openid }, { silent: true }),
   // UnPrizePeopleApi 2 号：凭 openid 查本人参与记录（/my/history，与 /my 互补的历史侧；2026-12-22 由 /my/win 改名扩展）：
-  // 掉线错过 WS PRIZE_WIN 的 REST 兜底——返回已定局的行混排（按最近动态倒序），前端按字段自辨：
+  // 掉线错过 WS PRIZE_WIN / PRIZE_NOT_WIN 的 REST 兜底——返回已定局的行混排（按最近动态倒序），前端按字段自辨：
   // 中奖行（winNumber 非 null，winRound=第几轮中的，同奖项多轮是多行）+ 已开奖未中奖行（winNumber=null 且 prizeEnable=false）；
   // 行带 prizeName/prizeNum（剩余份数）/prizeEnable；与 /my 互斥不重叠；没记录返回 [] 不算错误；
-  // openid 是小写字段名；推送为主（WS PRIZE_WIN）、本接口兜底，每次进记录页重拉勿缓存（管理端重建会清历史）
+  // openid 是小写字段名；推送为主（WS PRIZE_WIN）、本接口兜底（2026-12-25 记录页并入抽奖页，两接口并行双拉），
+  // 每次进抽奖页重拉勿缓存（管理端重建会清历史）
   getMyHistoryRecords: (openid) =>
     http.post('api/admin/unPrizePeople/my/history', { openid }, { silent: true }),
   // 按活动编码查活动详情（票号/记录页反查 activityName 展示用；联表行已自带 prizeName 无需反查奖品；silent 失败展示编码兜底）
